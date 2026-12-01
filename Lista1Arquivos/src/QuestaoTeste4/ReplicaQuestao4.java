@@ -1,4 +1,4 @@
-package QuestaoTesteReplica4;
+package QuestaoTeste4;
 
 import java.io.File;
 import java.io.FileNotFoundException;

@@ -60,6 +60,6 @@ public class Contato {
 	}
 	
 	public String umaLinha() {
-		return codigo + ";" + nome + ";" + telefone;
+		return getCodigo() + ";" + getNome() + ";" + getTelefone();
 	}
 }
