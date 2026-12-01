@@ -61,8 +61,13 @@ public class Sistema {
 						break;
 					}
 
-					default: {
+					case 0: {
 						System.out.println("Saindo...");
+						break;
+					}
+
+					default: {
+						System.out.println("Opção inválida");
 						break;
 					}
 
@@ -85,7 +90,7 @@ public class Sistema {
 	private String exibirMenu() {
 		String texto = // depois
 				"Sistema de gerenciamento de produtos:\n" + "1 - Cadastrar\n" + "2 - Listar\n"
-				+ "3 - Registrar entrada\n" + "4 - Registrar saída\n" + "0 - Sair\n";
+						+ "3 - Registrar entrada\n" + "4 - Registrar saída\n" + "0 - Sair\n";
 
 		return texto;
 	}

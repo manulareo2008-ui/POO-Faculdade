@@ -86,7 +86,7 @@ public class ListaProdutos {
 	}
 
 	public void registrandoSaida(int codigo, int qnt) throws MenorIgual0Exception, SaldoInsuficienteException, ProdutoNaoEncontradoException, IOException {
-		Produto p = produtos.get(codigo);
+		Produto p = buscar(codigo);
 		p.retirarEstoque(qnt);
 		reescrever();
 	}
