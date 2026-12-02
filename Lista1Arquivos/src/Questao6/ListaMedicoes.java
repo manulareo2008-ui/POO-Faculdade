@@ -9,7 +9,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-
+//LISTAMEDICOES: carregar() lê medicoes.dat até EOFException; 
+//cadastrar() grava em append (true) e adiciona na lista; mediaValidadas().
 public class ListaMedicoes {
 	private List<Medicao> medicoes;
 	private File arquivo;

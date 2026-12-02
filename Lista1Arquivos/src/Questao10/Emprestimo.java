@@ -1,7 +1,8 @@
 package Questao10;
 
 import java.io.Serializable;
-
+//EMPRESTIMO: código, Livro, dataEmprestimo e dataDevolucao (String). 
+//Serializable (o Livro dentro dele também precisa ser).
 public class Emprestimo implements Serializable {
 	private static final long serialVersionUID = 1L;
 	private int codigo;

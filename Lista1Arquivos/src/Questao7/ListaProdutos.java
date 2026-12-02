@@ -9,7 +9,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
-
+//LISTAPRODUTOS: Map por código; 
+//arquivo estoque.dat com registro de 16 bytes; cadastrar = append; entrada/saída = reescrever().
 public class ListaProdutos {
 	private Map<Integer, Produto> produtos;
 	private File arquivo;

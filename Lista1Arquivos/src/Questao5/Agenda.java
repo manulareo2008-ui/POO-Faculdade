@@ -7,7 +7,8 @@ import java.io.PrintWriter;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Scanner;
-
+//AGENDA: regras + arquivo contatos.txt. carregar() no construtor;
+//cadastrar = append (true); alterar/excluir = reescrever() (sem true).
 public class Agenda {
 	private Map<Integer, Contato> contatos;
 	private File arquivo;

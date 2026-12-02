@@ -1,5 +1,6 @@
 package Questao5;
-
+//CONTATO: dado + validação. Setters validam e lançam exceção própria;
+//umaLinha() = "codigo;nome;telefone"; não imprime nada.
 public class Contato {
 
 	private int codigo;

@@ -1,5 +1,6 @@
 package Questao7;
-
+//PRODUTO: código (>0), qntDisponivel (>=0), preco (>0).
+//adicionarEstoque/retirarEstoque validam qnt > 0 e saldo suficiente.
 public class Produto {
 	private int codigo;
 	private int qntDisponivel;

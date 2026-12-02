@@ -1,3 +1,35 @@
+/*
+ * QUESTÃO 10 (parte 1) — Biblioteca com SERIALIZAÇÃO (biblioteca.ser)
+ *
+ * ENUNCIADO (resumo): classes Livro, Emprestimo e Biblioteca. A biblioteca guarda a coleção de livros e o histórico de
+ * empréstimos. Cadastrar livros, consultar os disponíveis, registrar empréstimo e devolução; impedir novo empréstimo de
+ * livro já emprestado. Serializar o objeto Biblioteca em biblioteca.ser; ao iniciar, carregar o estado salvo; se o
+ * arquivo não existir, começar com biblioteca vazia.
+ *
+ * O QUE É SERIALIZAÇÃO: transformar o objeto inteiro (com tudo o que ele referencia) em bytes, e o contrário na leitura.
+ *  - implements Serializable é uma interface de MARCAÇÃO (não tem métodos): só autoriza o Java a serializar.
+ *    TODAS as classes do grafo precisam dela (Biblioteca, Livro, Emprestimo), senão NotSerializableException ao gravar.
+ *  - private static final long serialVersionUID = 1L; versiona a classe. Se o arquivo foi gravado com outra versão,
+ *    a leitura lança InvalidClassException. Sem declarar, o Java calcula um número pelo conteúdo da classe: mexer na
+ *    classe invalida arquivos antigos.
+ *  - transient = campo NÃO gravado (volta null/0). static nunca é gravado. O construtor NÃO roda na leitura.
+ *
+ * COMO O CÓDIGO FUNCIONA:
+ *  - salvar(File): try (FileOutputStream + ObjectOutputStream) { oos.writeObject(this); }   UM writeObject grava a
+ *    Biblioteca inteira: o Map de livros e a lista de empréstimos vão junto.
+ *  - static carregar(File): se !exists() devolve new Biblioteca() (vazia); senão
+ *    (Biblioteca) ois.readObject() com CAST. Lança IOException e ClassNotFoundException (classe desconhecida).
+ *    É static porque ainda NÃO existe objeto Biblioteca: ela é quem cria e devolve o objeto.
+ *  - ObjectOutputStream NÃO faz append: cada novo stream escreve um cabeçalho (4 bytes); gravar com "true" e ler depois dá
+ *    StreamCorruptedException. Para salvar de novo, regrave o objeto inteiro (sem true).
+ *  - Regras: emprestar(codigo, data) acha o livro, cria o Emprestimo PRIMEIRO (valida data) e só depois livro.emprestar()
+ *    (lança LivroJaEmprestadoException); assim um dado inválido não deixa o livro marcado como emprestado.
+ *
+ * ARMADILHAS: esquecer Serializable em uma das classes; usar Scanner/DataInputStream para ler o .ser; fazer vários readObject
+ *   para um único writeObject; esquecer o cast.
+ * PARTE 2 (cópia de segurança com data, listar, restaurar, excluir): arquivo BackupBiblioteca.java (no ZIP).
+ */
+
 package Questao10;
 
 import java.io.File;
@@ -49,7 +81,7 @@ public class Biblioteca implements Serializable {
 		return disponiveis;
 	}
 
-	public void emprestar(int codigo, String data) throws CampoVazioException, EmprestimoJaCadastradoException, LivroNaoEncontradoException, MenorIgual0Exception, LivroJaEmprestadoException {
+	public void emprestar(int codigo, String data) throws CampoVazioException, LivroNaoEncontradoException, MenorIgual0Exception, LivroJaEmprestadoException {
 		Livro l = listaLivros.get(codigo);
 		if(l == null) {
 			throw new LivroNaoEncontradoException();
@@ -60,9 +92,6 @@ public class Biblioteca implements Serializable {
 		listaEmprestimos.add(e);
 	}
 
-	public void devolucao(Livro l) {
-
-	}
 
 	public static Biblioteca carregar(File arquivo) throws IOException, ClassNotFoundException {
 		if (!arquivo.exists()) {
@@ -73,7 +102,7 @@ public class Biblioteca implements Serializable {
 		}
 	}
 
-	public void salvar(File f) throws FileNotFoundException, IOException {
+	public void salvar(File f) throws IOException {
 		try(FileOutputStream fos = new FileOutputStream(f);
 				ObjectOutputStream oos = new ObjectOutputStream(fos)) {
 			oos.writeObject(this);
@@ -90,9 +119,10 @@ public class Biblioteca implements Serializable {
 			if(emprestimo.getLivro().getCodigo() == livro.getCodigo() && emprestimo.getDataDevolucao() == null) {
 				emprestimo.devolver(data);
 				achou = true;
+				break;
 			}
 		}
-		if(achou == false) {
+		if(!achou) {
 			throw new LivroNaoEstaEmprestadoException();
 		}
 	}

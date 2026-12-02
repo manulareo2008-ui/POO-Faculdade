@@ -1,7 +1,8 @@
 package Questao10;
 
 import java.io.Serializable;
-
+//LIVRO: código, autor, título, emprestado (boolean).
+//emprestar()/devolver() lançam exceção se já está (ou não está) emprestado. Serializable.
 public class Livro implements Serializable {
 	private static final long serialVersionUID = 1L;
 	private int codigo;

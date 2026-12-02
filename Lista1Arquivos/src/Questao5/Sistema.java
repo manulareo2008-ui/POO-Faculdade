@@ -1,3 +1,34 @@
+/*
+ * QUESTÃO 5 — Agenda de contatos em arquivo TEXTO (o padrão da professora, em 3 camadas)
+
+ *
+ * ENUNCIADO (resumo): agenda que grava em contatos.txt, um registro por linha: codigo;nome;telefone. Menu: cadastrar,
+ * listar, buscar por código, alterar e excluir. Código único. Na alteração preserva o código e permite mudar nome ou
+ * telefone. Após alterar ou excluir, regravar o arquivo. Se o arquivo não existir, iniciar com a agenda vazia.
+ *
+ * AS 3 CAMADAS (ordem de dependência: base primeiro):
+ *   Contato  = dado + validação (setters lançam MenorIgual0Exception / CampoVazioException; nome e telefone sem ";"
+ *              porque ";" é o separador do arquivo). umaLinha() monta "codigo;nome;telefone". NUNCA imprime.
+ *   Agenda   = regras + arquivo. Map<Integer, Contato> (chave = código: achar/remover/checar duplicado rápido).
+ *   Sistema  = menu e Scanner. main só faz new Sistema(). É a única classe que imprime.
+ *
+ * COMO O ARQUIVO É TRATADO (o ponto mais cobrado):
+ *  - carregar() é PRIVATE, roda UMA vez no construtor da Agenda. Se !arquivo.exists() -> return (agenda vazia; não cria
+ *    arquivo vazio). Senão: Scanner linha a linha, split(";"), new Contato(...) e put no Map.
+ *  - cadastrar = APPEND: valida (null / código repetido) -> put no Map -> new FileOutputStream(arquivo, true) + PrintWriter
+ *    -> println(c.umaLinha()) -> close(). O "true" é o que preserva as linhas antigas.
+ *  - alterar / excluir = REGRAVAR TUDO: mexe no Map (e no objeto) e chama reescrever(): new FileOutputStream(arquivo)
+ *    SEM true (recria o arquivo) e escreve todos os contatos do Map. Chamar c.setNome() sozinho muda só a memória:
+ *    sem reescrever(), o arquivo fica desatualizado (erro clássico).
+ *  - alterar: parâmetro null = "mantém"; o Sistema converte Enter em branco para null com isBlank().
+ *  - Sistema: do { menu; opcao = Integer.parseInt(leitor.nextLine()); switch ... } while (opcao != 0). Um try por operação;
+ *    "default" = opção inexistente. Lemos tudo com nextLine() para não deixar "\n" pendente no buffer.
+ *
+ * PENDÊNCIA CONHECIDA: no catch interno do Sistema, acrescente MenorIgual0Exception | CampoVazioException, para um dado
+ * inválido mostrar a mensagem e VOLTAR ao menu em vez de cair no catch externo (que encerra o programa).
+ * ARMADILHAS: FileOutputStream sem "true" no cadastrar apaga a agenda; esquecer close(); esquecer reescrever() após alterar.
+ */
+
 package Questao5;
 
 import java.io.FileNotFoundException;

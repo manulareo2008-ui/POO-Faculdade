@@ -1,5 +1,6 @@
 package Questao6;
-
+//MEDICAO: código (>0), temperatura, validada. 
+//Valida no setter (MenorIgual0Exception). imprimirDados() devolve texto; não imprime.
 public class Medicao {
 	private int codigo;
 	private double temperatura;
