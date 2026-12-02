@@ -1,0 +1,24 @@
+COLA PROVA 3 — projeto Eclipse com códigos de apoio (consulta permitida na parte prática)
+
+COMO ACHAR O QUE PRECISA NA HORA DA PROVA
+ 1) Ctrl+H > aba "Pesquisa de Arquivos" (File Search) > digite uma palavra (ex.: transient, readObject, EOFException,
+    mkdir, split, reescrever) e marque "Todo o espaço de trabalho". Mostra todos os arquivos que a contêm.
+ 2) Pasta docs/ (abrem como texto no Eclipse):
+      1_TRECHOS_DE_CODIGO.txt   -> "como faço X?" em pedaços curtos (serialização na seção 5)
+      2_COLA_CODIGOS_COMPLETOS.txt -> código completo de cada questão + tabelas e lista de erros
+      3_RESUMO_TEORIA.txt       -> teoria
+ 3) Pasta src/: código que COMPILA e RODA, um pacote por questão. Todo arquivo tem um comentário no topo explicando o que faz.
+      Questao1..4  = File, texto (cola testada)
+      Questao5     = Agenda em arquivo texto (padrão da professora, 3 camadas)
+      Questao6     = binário com Data*Stream (medições)
+      Questao7     = binário (estoque)
+      Questao8     = organizar por extensão
+      Questao9     = inventário recursivo + CSV
+      Questao10    = serialização (Livro, Emprestimo, Biblioteca) + BackupBiblioteca (cópia datada, restaurar)
+      pizzas       = POO: abstract, herança, polimorfismo, ArrayList (+ JUnit no cabeçalho)
+
+PARA USAR SEM MEXER NO ORIGINAL: copie o arquivo/pasta para o seu projeto da prova (Ctrl+C / Ctrl+V na árvore) e mude o
+nome do pacote se precisar (F2 em cima do pacote > Renomear). Cada pacote traz as suas próprias exceções.
+
+PRIMEIRA COISA: botão direito no projeto > Refresh (F5). Se aparecer erro de JRE, botão direito no projeto >
+Build Path > Configure Build Path > Libraries > troque para o JRE que existir no computador.

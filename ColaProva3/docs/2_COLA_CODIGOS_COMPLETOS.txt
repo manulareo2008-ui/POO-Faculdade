@@ -1,0 +1,1093 @@
+# COLA — Prova 3 (persistência + POO básico) — Java / Eclipse
+
+> Todo o código abaixo foi **compilado e executado** (Java 21) antes de entrar aqui.
+> Ao colar no Eclipse: ajuste a primeira linha `package ...` (ou apague, se o projeto usa pacote padrão) e use **Ctrl+Shift+O** (organiza os `import`) e **Ctrl+Shift+F** (formata).
+> Cada bloco diz **o que faz** e **o que pode dar errado**. Procure com **Ctrl+F** pelo nome da questão ou do método.
+
+## 0. Antes de tudo: erros que você costuma cometer (confira antes de entregar)
+
+1. `FileOutputStream` **sem `true`** no cadastrar → apaga tudo a cada cadastro. Cadastrar = `true`. Alterar/excluir = regravar tudo, **sem** `true`.
+2. Esqueceu o `catch (EOFException)` no laço do `DataInputStream`.
+3. Esqueceu `close()` (o `PrintWriter` sem `close()` pode deixar o arquivo **vazio**). Prefira **try com recursos**: `try (Scanner s = new Scanner(f)) { ... }` fecha sozinho.
+4. Ordem de leitura diferente da de gravação (no binário não dá erro: lê lixo em silêncio).
+5. `write(int)` grava **1 byte**. Para `int` de 4 bytes use `DataOutputStream.writeInt`.
+6. Calculou mas esqueceu o `System.out.println`.
+7. `=` no lugar de `==`; esqueceu o ramo do "não" (`else`).
+8. Alterou o objeto (`c.setNome(...)`) e **esqueceu de regravar o arquivo**.
+9. Dois parâmetros do mesmo tipo em ordem trocada: releia a assinatura antes de chamar.
+10. `new File(...)` **não cria nada** no disco. Quem cria arquivo é o stream/`PrintWriter`; pasta é `mkdir()`/`mkdirs()`.
+11. Nunca importe exceção de outro pacote/questão.
+12. `carregar()` roda **uma vez** (no construtor), nunca a cada operação. Se o arquivo não existe: `return` (não crie arquivo vazio).
+
+## 1. Tabelas rápidas
+
+**Qual classe usar**
+
+| Quero | Gravar | Ler |
+|---|---|---|
+| Texto (uma linha por registro, campos com `;`) | `PrintWriter` (`println`) | `Scanner` (`hasNextLine`, `nextLine`, `split(";")`) |
+| Binário de primitivos | `DataOutputStream` (`writeInt`, `writeDouble`, `writeBoolean`, `writeUTF`) | `DataInputStream` (mesma ordem; fim = `EOFException`) |
+| Objeto inteiro | `ObjectOutputStream.writeObject` | `ObjectInputStream.readObject` (+ cast) |
+| Bytes crus | `FileOutputStream.write(int)` / `write(byte[])` | `FileInputStream.read()` (-1 = fim) / `readAllBytes()` |
+
+**Tamanho em bytes**: `boolean`/`byte` 1 · `short`/`char` 2 · `int`/`float` 4 · `long`/`double` 8 · `writeUTF(String)` = 2 + n (n = bytes do texto; em UTF-8, letra acentuada = 2) · texto: 1 byte por caractere (sem acento) + separador de linha (`\r\n` = 2 no Windows).
+
+**`File`**: `exists()` · `isFile()` · `isDirectory()` · `getName()` · `getAbsolutePath()` · `length()` (só arquivo) · `canRead()` · `canWrite()` · `listFiles()` (**null** se falhar) · `mkdir()` (só o último nível) · `mkdirs()` (toda a cadeia) · `renameTo(File)` (**move**; `false` se falhar, sem exceção) · `delete()` (`false` se falhar) · `lastModified()`.
+
+**Exceções**
+
+| Exceção | Quando |
+|---|---|
+| `FileNotFoundException` | pasta do caminho não existe (gravação) ou arquivo não existe (leitura com `Scanner`/`FileInputStream`) |
+| `EOFException` | `readXxx` tentou ler além do fim |
+| `IOException` | falha de leitura/gravação (é a "mãe" da `FileNotFoundException`: não declare as duas juntas) |
+| `SecurityException` | sem permissão |
+| `NotSerializableException` | `writeObject` de classe sem `Serializable` |
+| `InvalidClassException` | `serialVersionUID` diferente na leitura |
+| `StreamCorruptedException` | arquivo de objetos gravado com append (dois cabeçalhos) |
+| `ClassNotFoundException` | `readObject` de classe desconhecida (obriga a declarar/capturar) |
+| `NumberFormatException` | `Integer.parseInt("abc")` (é subclasse de `IllegalArgumentException`) |
+
+## 2. Q1 — Inspeção de um caminho
+
+`new File(caminho)` cria só o objeto-caminho. `exists()` pergunta ao disco. `length()` só faz sentido para arquivo.
+
+**`Inspecao.java`**
+```java
+import java.io.File;
+import java.util.Scanner;
+
+public class Inspecao {
+
+	public static void main(String[] args) {
+		new Inspecao();
+	}
+
+	public Inspecao() {
+		Scanner leitor = new Scanner(System.in);
+		System.out.print("Caminho: ");
+		File f = new File(leitor.nextLine());
+
+		if (!f.exists()) {
+			System.out.println("Caminho inexistente");
+		} else {
+			System.out.println(f.isFile() ? "Arquivo" : "Diretório");
+			System.out.println("Nome: " + f.getName());
+			System.out.println("Caminho absoluto: " + f.getAbsolutePath());
+			System.out.println("Pode ler: " + f.canRead());
+			System.out.println("Pode escrever: " + f.canWrite());
+			if (f.isFile()) {
+				System.out.println("Tamanho: " + f.length() + " bytes");
+			}
+		}
+		leitor.close();
+	}
+}
+```
+
+
+## 3. Q2 — Criar estrutura de pastas e README.txt vazio
+
+Fluxo de cada item: **não existe** → criar (se falhar, vai para falhas) · **existe do tipo certo** → já existia · **existe do tipo errado** → conflito. O `README.txt` vazio é criado com `new PrintWriter(arquivo).close()` e **só se não existir** (senão o `PrintWriter` apagaria o conteúdo).
+
+**`EstruturaProjeto.java`**
+```java
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.PrintWriter;
+
+public class EstruturaProjeto {
+	private String criados = "";
+	private String jaExistiam = "";
+	private String conflitos = "";
+	private String falhas = "";
+
+	public void criar(File pastaBase, String projeto) {
+		if (!pastaBase.isDirectory()) {
+			System.out.println("A pasta-base não existe ou não é uma pasta");
+			return;
+		}
+		File pasta = new File(pastaBase, projeto);
+		garantirPasta(pasta);
+
+		if (pasta.isDirectory()) { // só continua se a pasta do projeto está utilizável
+			garantirPasta(new File(pasta, "dados"));
+			garantirPasta(new File(pasta, "relatorios"));
+			garantirPasta(new File(pasta, "backup"));
+			garantirArquivoVazio(new File(pasta, "README.txt"));
+		}
+		System.out.println("Criados:\n" + criados);
+		System.out.println("Já existiam:\n" + jaExistiam);
+		System.out.println("Conflitos:\n" + conflitos);
+		System.out.println("Falhas:\n" + falhas);
+	}
+
+	private void garantirPasta(File p) {
+		if (!p.exists()) {
+			if (p.mkdir()) {
+				criados += p.getName() + "\n";
+			} else {
+				falhas += p.getName() + "\n";
+			}
+		} else if (p.isDirectory()) {
+			jaExistiam += p.getName() + "\n";
+		} else {
+			conflitos += p.getName() + " (é um arquivo)\n";
+		}
+	}
+
+	private void garantirArquivoVazio(File a) {
+		if (!a.exists()) {
+			try {
+				PrintWriter pw = new PrintWriter(a); // cria o arquivo
+				pw.close(); // fechou sem escrever: fica com 0 bytes
+				criados += a.getName() + "\n";
+			} catch (FileNotFoundException e) {
+				falhas += a.getName() + "\n";
+			}
+		} else if (a.isFile()) {
+			jaExistiam += a.getName() + "\n"; // NÃO recriar: apagaria o conteúdo
+		} else {
+			conflitos += a.getName() + " (é uma pasta)\n";
+		}
+	}
+}
+```
+
+
+## 4. Q3 — Resumo do conteúdo de um diretório
+
+**`ListarDiretorio.java`**
+```java
+import java.io.File;
+
+public class ListarDiretorio {
+
+	public void listar(File pasta) {
+		if (!pasta.exists()) {
+			System.out.println("Caminho inválido");
+			return;
+		}
+		if (!pasta.isDirectory()) {
+			System.out.println("Não é um diretório");
+			return;
+		}
+		File[] itens = pasta.listFiles(); // null se não conseguir listar
+		if (itens == null) {
+			System.out.println("Falha na listagem");
+			return;
+		}
+		if (itens.length == 0) {
+			System.out.println("Diretório vazio");
+			return;
+		}
+
+		int arquivos = 0;
+		int subpastas = 0;
+		long soma = 0;
+		File maior = null;
+		for (File item : itens) {
+			if (item.isDirectory()) {
+				System.out.println("[pasta]   " + item.getName());
+				subpastas++;
+			} else {
+				System.out.println("[arquivo] " + item.getName() + " - " + item.length() + " bytes");
+				arquivos++;
+				soma += item.length();
+				if (maior == null || item.length() > maior.length()) {
+					maior = item;
+				}
+			}
+		}
+		System.out.println("Arquivos: " + arquivos + " | Subpastas: " + subpastas + " | Soma: " + soma + " bytes");
+		if (maior != null) {
+			System.out.println("Maior arquivo: " + maior.getName());
+		}
+	}
+}
+```
+
+
+## 5. Q4 — Ler notas.txt e gerar relatorio.txt
+
+`NumberFormatException` é `IllegalArgumentException`, por isso o `catch` pega nota "abc". Linha sem `;` dá `ArrayIndexOutOfBoundsException`. A média usa só os registros válidos; com zero válidos, "indisponível" (evita divisão por zero).
+
+**`RelatorioNotas.java`**
+```java
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.PrintWriter;
+import java.util.Scanner;
+
+public class RelatorioNotas {
+
+	public static void main(String[] args) {
+		new RelatorioNotas();
+	}
+
+	public RelatorioNotas() {
+		// try com recursos: fecha o Scanner e o PrintWriter sozinho, mesmo com erro
+		try (Scanner leitor = new Scanner(new File("notas.txt")); PrintWriter saida = new PrintWriter(new File("relatorio.txt"))) {
+			int linha = 0;
+			int aprovados = 0;
+			int reprovados = 0;
+			int validos = 0;
+			double soma = 0;
+
+			while (leitor.hasNextLine()) {
+				linha++;
+				String[] partes = leitor.nextLine().split(";"); // nome;nota
+				try {
+					double nota = Double.parseDouble(partes[1]); // NumberFormatException se não for número
+					if (partes[0].isBlank()) {
+						throw new IllegalArgumentException("Nome vazio");
+					}
+					if (nota < 0 || nota > 10) {
+						throw new IllegalArgumentException("Nota fora de 0 a 10");
+					}
+					String situacao;
+					if (nota >= 6.0) {
+						situacao = "APROVADO";
+						aprovados++;
+					} else {
+						situacao = "REPROVADO";
+						reprovados++;
+					}
+					soma += nota;
+					validos++;
+					saida.println(partes[0] + ";" + nota + ";" + situacao);
+				} catch (ArrayIndexOutOfBoundsException | IllegalArgumentException e) {
+					// NumberFormatException é subclasse de IllegalArgumentException
+					System.out.println("Linha " + linha + " inválida");
+				}
+			}
+			saida.println("Aprovados: " + aprovados + " | Reprovados: " + reprovados);
+			if (validos == 0) {
+				saida.println("Média indisponível");
+			} else {
+				saida.println("Média: " + soma / validos);
+			}
+		} catch (FileNotFoundException e) {
+			System.out.println("Arquivo não encontrado: " + e.getMessage());
+		}
+	}
+}
+```
+
+
+## 6. Q5 — Agenda em arquivo texto (o padrão da professora)
+
+Três camadas: **dado + validação** (`Contato`) · **regras + arquivo** (`Agenda`) · **`Sistema`** (menu; o `main` só faz `new Sistema()`). Exceção própria `extends Exception` (checked) com mensagem fixa. O modelo **nunca imprime**; o `Sistema` decide as mensagens. Um `try` por operação dentro do laço do menu.
+
+**`MenorIgual0Exception.java`**
+```java
+public class MenorIgual0Exception extends Exception {
+	public MenorIgual0Exception(String campo) {
+		super(campo + " deve ser maior que zero!");
+	}
+}
+```
+
+**`CampoVazioException.java`**
+```java
+public class CampoVazioException extends Exception {
+	public CampoVazioException(String campo) {
+		super(campo + " deve ser informado!");
+	}
+}
+```
+
+**`CodigoDuplicadoException.java`**
+```java
+public class CodigoDuplicadoException extends Exception {
+	public CodigoDuplicadoException() {
+		super("Já existe um registro com esse código!");
+	}
+}
+```
+
+**`Contato.java`**
+```java
+public class Contato {
+	private int codigo;
+	private String nome;
+	private String telefone;
+
+	public Contato(int codigo, String nome, String telefone) throws MenorIgual0Exception, CampoVazioException {
+		setCodigo(codigo);
+		setNome(nome);
+		setTelefone(telefone);
+	}
+
+	public int getCodigo() {
+		return codigo;
+	}
+
+	public void setCodigo(int codigo) throws MenorIgual0Exception {
+		if (codigo <= 0) {
+			throw new MenorIgual0Exception("Código");
+		}
+		this.codigo = codigo;
+	}
+
+	public String getNome() {
+		return nome;
+	}
+
+	public void setNome(String nome) throws CampoVazioException {
+		if (nome == null || nome.isBlank()) {
+			throw new CampoVazioException("Nome");
+		}
+		this.nome = nome;
+	}
+
+	public String getTelefone() {
+		return telefone;
+	}
+
+	public void setTelefone(String telefone) throws CampoVazioException {
+		if (telefone == null || telefone.isBlank()) {
+			throw new CampoVazioException("Telefone");
+		}
+		this.telefone = telefone;
+	}
+
+	public String umaLinha() { // como o contato vai no arquivo
+		return codigo + ";" + nome + ";" + telefone;
+	}
+
+	public String imprimirDados() {
+		return "Código: " + codigo + " - Nome: " + nome + " - Telefone: " + telefone;
+	}
+}
+```
+
+**`Agenda.java`**
+```java
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.PrintWriter;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Scanner;
+
+public class Agenda {
+	private Map<Integer, Contato> contatos;
+	private File arquivo;
+
+	public Agenda() throws FileNotFoundException, MenorIgual0Exception, CampoVazioException {
+		contatos = new HashMap<Integer, Contato>();
+		arquivo = new File("contatos.txt");
+		carregar(); // UMA vez, na criação
+	}
+
+	private void carregar() throws FileNotFoundException, MenorIgual0Exception, CampoVazioException {
+		if (!arquivo.exists()) {
+			return; // primeira execução: agenda vazia (NÃO criar o arquivo)
+		}
+		try (Scanner leitor = new Scanner(arquivo)) {
+			while (leitor.hasNextLine()) {
+				String[] p = leitor.nextLine().split(";"); // codigo;nome;telefone
+				Contato c = new Contato(Integer.parseInt(p[0]), p[1], p[2]);
+				contatos.put(c.getCodigo(), c);
+			}
+		}
+	}
+
+	public void cadastrar(Contato c) throws CampoVazioException, CodigoDuplicadoException, FileNotFoundException {
+		if (c == null) {
+			throw new CampoVazioException("Contato");
+		}
+		if (contatos.containsKey(c.getCodigo())) { // valida ANTES de alterar/gravar
+			throw new CodigoDuplicadoException();
+		}
+		contatos.put(c.getCodigo(), c);
+		// cadastrar = ACRESCENTAR (true)
+		try (PrintWriter pw = new PrintWriter(new FileOutputStream(arquivo, true))) {
+			pw.println(c.umaLinha());
+		}
+	}
+
+	public String listar() {
+		String texto = "";
+		for (Contato c : contatos.values()) {
+			texto += c.imprimirDados() + "\n";
+		}
+		return texto;
+	}
+
+	public Contato buscarPorCodigo(int codigo) {
+		return contatos.get(codigo);
+	}
+
+	public boolean alterar(int codigo, String novoNome, String novoTelefone)
+			throws CampoVazioException, FileNotFoundException {
+		Contato c = contatos.get(codigo);
+		if (c == null) {
+			return false;
+		}
+		if (novoNome != null) {
+			c.setNome(novoNome);
+		}
+		if (novoTelefone != null) {
+			c.setTelefone(novoTelefone);
+		}
+		reescrever(); // alterou o objeto? REGRAVE o arquivo
+		return true;
+	}
+
+	public boolean excluir(int codigo) throws FileNotFoundException {
+		if (contatos.remove(codigo) == null) {
+			return false;
+		}
+		reescrever();
+		return true;
+	}
+
+	private void reescrever() throws FileNotFoundException {
+		// alterar/excluir = REGRAVAR TUDO (sem true)
+		try (PrintWriter pw = new PrintWriter(new FileOutputStream(arquivo))) {
+			for (Contato c : contatos.values()) {
+				pw.println(c.umaLinha());
+			}
+		}
+	}
+}
+```
+
+**`Sistema.java`**
+```java
+import java.io.FileNotFoundException;
+import java.util.Scanner;
+
+public class Sistema {
+
+	public static void main(String[] args) {
+		new Sistema();
+	}
+
+	public Sistema() {
+		Scanner leitor = new Scanner(System.in);
+		try {
+			Agenda agenda = new Agenda();
+			int opcao = -1;
+			do {
+				System.out.println("\n1-Cadastrar 2-Listar 3-Buscar 4-Alterar 5-Excluir 0-Sair");
+				try { // um try por operação: erro de uma opção não derruba o programa
+					opcao = Integer.parseInt(leitor.nextLine());
+					switch (opcao) {
+					case 1: {
+						System.out.println("Código: ");
+						int codigo = Integer.parseInt(leitor.nextLine());
+						System.out.println("Nome: ");
+						String nome = leitor.nextLine();
+						System.out.println("Telefone: ");
+						String telefone = leitor.nextLine();
+						agenda.cadastrar(new Contato(codigo, nome, telefone));
+						System.out.println("Contato cadastrado");
+						break;
+					}
+					case 2: {
+						String texto = agenda.listar();
+						System.out.println(texto.isEmpty() ? "Agenda vazia" : texto);
+						break;
+					}
+					case 3: {
+						System.out.println("Código: ");
+						Contato c = agenda.buscarPorCodigo(Integer.parseInt(leitor.nextLine()));
+						System.out.println(c == null ? "Contato não encontrado" : c.imprimirDados());
+						break;
+					}
+					case 4: {
+						System.out.println("Código: ");
+						int codigo = Integer.parseInt(leitor.nextLine());
+						System.out.println("Novo nome (Enter mantém): ");
+						String nome = leitor.nextLine();
+						System.out.println("Novo telefone (Enter mantém): ");
+						String telefone = leitor.nextLine();
+						boolean alterou = agenda.alterar(codigo, nome.isBlank() ? null : nome,
+								telefone.isBlank() ? null : telefone);
+						System.out.println(alterou ? "Contato alterado" : "Contato inexistente");
+						break;
+					}
+					case 5: {
+						System.out.println("Código: ");
+						boolean excluiu = agenda.excluir(Integer.parseInt(leitor.nextLine()));
+						System.out.println(excluiu ? "Contato excluído" : "Contato inexistente");
+						break;
+					}
+					case 0:
+						System.out.println("Saindo...");
+						break;
+					default:
+						System.out.println("Opção inválida");
+					}
+				} catch (NumberFormatException e) {
+					System.out.println("Digite um número válido");
+				} catch (MenorIgual0Exception | CampoVazioException | CodigoDuplicadoException
+						| FileNotFoundException e) {
+					System.out.println(e.getMessage());
+				}
+			} while (opcao != 0);
+		} catch (FileNotFoundException | MenorIgual0Exception | CampoVazioException e) {
+			System.out.println(e.getMessage()); // erro ao carregar na criação da Agenda
+		}
+		leitor.close();
+	}
+}
+```
+
+
+## 7. Q6 — Binário com `Data*` (medições)
+
+Registro fixo: `int` + `double` + `boolean` = 13 bytes. Gravar com `true` (acrescenta). Ler: `while (true)` + `catch (EOFException)` vazio.
+
+**`MedicoesBin.java`**
+```java
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+
+public class MedicoesBin {
+	private File arquivo = new File("medicoes.dat");
+
+	// cada registro: int (4) + double (8) + boolean (1) = 13 bytes
+	public void acrescentar(int sensor, double temperatura, boolean validada) throws IOException {
+		try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(arquivo, true))) { // true = acrescenta
+			dos.writeInt(sensor);
+			dos.writeDouble(temperatura);
+			dos.writeBoolean(validada);
+		}
+	}
+
+	public void listar() throws IOException {
+		if (!arquivo.exists()) {
+			System.out.println("Nenhuma medição");
+			return;
+		}
+		double soma = 0;
+		int validadas = 0;
+		try (DataInputStream dis = new DataInputStream(new FileInputStream(arquivo))) {
+			while (true) { // sem hasNext(): o fim vira EOFException
+				int sensor = dis.readInt(); // MESMA ordem da gravação
+				double temperatura = dis.readDouble();
+				boolean validada = dis.readBoolean();
+				System.out.println("Sensor " + sensor + ": " + temperatura + (validada ? " (validada)" : ""));
+				if (validada) {
+					soma += temperatura;
+					validadas++;
+				}
+			}
+		} catch (EOFException e) {
+			// fim normal do arquivo: não faz nada
+		}
+		if (validadas == 0) {
+			System.out.println("Nenhuma medição validada");
+		} else {
+			System.out.println("Média das validadas: " + soma / validadas);
+		}
+	}
+}
+```
+
+
+## 8. Q7 — Estoque binário (atualizar quantidade)
+
+Sem `RandomAccessFile` (não está nos slides): carregue tudo para um `Map`, altere o objeto e **regrave o arquivo inteiro**. Trecho da sua Q7 (testada):
+
+```java
+public void registrarEntrada(int codigo, int qnt) throws MenorIgual0Exception, ProdutoNaoEncontradoException, IOException {
+	Produto p = buscar(codigo);   // lança ProdutoNaoEncontradoException (NÃO use produtos.get: dá NullPointerException)
+	p.adicionarEstoque(qnt);      // o Produto valida e altera
+	reescrever();                 // a lista é quem persiste
+}
+
+private void reescrever() throws IOException {
+	try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(arquivo))) { // sem true
+		for (Produto p : produtos.values()) {
+			dos.writeInt(p.getCodigo());
+			dos.writeInt(p.getQntDisponivel());
+			dos.writeDouble(p.getPreco());
+		}
+	}
+}
+
+public Produto buscar(int codigo) throws ProdutoNaoEncontradoException {
+	Produto p = produtos.get(codigo);
+	if (p == null) {
+		throw new ProdutoNaoEncontradoException();
+	}
+	return p;
+}
+```
+Saída maior que o saldo: dentro do `Produto.retirarEstoque`, `if (qntDisponivel < qnt) throw new SaldoInsuficienteException();` **antes** de subtrair.
+
+## 9. Q10 parte 1 — Serialização (`Livro` e `Biblioteca`)
+
+`Serializable` é só um **carimbo** (interface sem métodos) que autoriza gravar o estado do objeto. Todas as classes alcançáveis precisam dele. `transient` e `static` não são gravados. Na leitura o construtor **não roda**. **Um** `writeObject`, **um** `readObject` (sem laço, sem `EOFException`). Nunca append: cada `ObjectOutputStream` grava um cabeçalho.
+
+`salvar` é de **instância** (salva esta biblioteca). `carregar` é **`static`** (não existe biblioteca ainda; o método é que a devolve). Arquivo inexistente: devolve `new Biblioteca()`, **não cria** arquivo. No `Sistema`: `Biblioteca b = Biblioteca.carregar(arquivo);` e depois de cada alteração `b.salvar(arquivo);` dentro do mesmo `try`.
+
+Regra de ordem no empréstimo: **validar tudo antes de alterar** (crie o objeto `Emprestimo`, que valida a data, **antes** de chamar `livro.emprestar()` e antes de adicionar na lista).
+
+**`Livro.java`**
+```java
+import java.io.Serializable;
+
+public class Livro implements Serializable { // 1) carimbo, em TODAS as classes do grafo
+	private static final long serialVersionUID = 1L; // 2) versão da classe
+	private int codigo;
+	private String titulo;
+	private boolean emprestado;
+	private transient String anotacao; // transient: NÃO é gravado (volta null)
+
+	public Livro(int codigo, String titulo) {
+		this.codigo = codigo;
+		this.titulo = titulo;
+	}
+
+	public int getCodigo() {
+		return codigo;
+	}
+
+	public String getTitulo() {
+		return titulo;
+	}
+
+	public boolean isEmprestado() {
+		return emprestado;
+	}
+
+	public void emprestar() {
+		if (emprestado) {
+			throw new IllegalStateException("Livro já emprestado");
+		}
+		emprestado = true;
+	}
+
+	public String getAnotacao() {
+		return anotacao;
+	}
+
+	public void setAnotacao(String anotacao) {
+		this.anotacao = anotacao;
+	}
+}
+```
+
+**`Biblioteca.java`**
+```java
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serializable;
+import java.util.HashMap;
+import java.util.Map;
+
+public class Biblioteca implements Serializable {
+	private static final long serialVersionUID = 1L;
+	private Map<Integer, Livro> livros = new HashMap<Integer, Livro>();
+
+	public void cadastrar(Livro l) {
+		if (livros.containsKey(l.getCodigo())) {
+			throw new IllegalArgumentException("Código duplicado"); // na prova: exceção própria
+		}
+		livros.put(l.getCodigo(), l);
+	}
+
+	public Livro buscar(int codigo) {
+		return livros.get(codigo);
+	}
+
+	public int quantidade() {
+		return livros.size();
+	}
+
+	// de instância: salva ESTA biblioteca. Sem "true": regrava tudo. UM writeObject.
+	public void salvar(File arquivo) throws IOException {
+		try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(arquivo))) {
+			oos.writeObject(this);
+		}
+	}
+
+	// static: não existe biblioteca ainda, o método é que a devolve
+	public static Biblioteca carregar(File arquivo) throws IOException, ClassNotFoundException {
+		if (!arquivo.exists()) {
+			return new Biblioteca(); // primeira execução: vazia (NÃO criar arquivo vazio)
+		}
+		try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(arquivo))) {
+			return (Biblioteca) ois.readObject(); // UM readObject, sem laço, com cast
+		}
+	}
+}
+```
+
+
+## 10. Q10 parte 2 — Temporário + cópia datada + listar/restaurar/excluir
+
+Ordem de `salvarSeguro`: 1) grava no `.tmp` (se falhar, o principal está intacto) · 2) copia o principal para `.bak` com data e hora (se falhar, o principal está intacto) · 3) troca. **No Windows `renameTo` não substitui arquivo existente**: apague o principal antes (já há backup). A linha com `->` é uma *lambda* de ordenação: copie sem decorar.
+
+**`BackupBiblioteca.java`**
+```java
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.Scanner;
+
+public class BackupBiblioteca {
+
+	// bytes de um arquivo para outro (slide 10: readAllBytes e write(byte[]))
+	private static void copiar(File origem, File destino) throws IOException {
+		try (FileInputStream in = new FileInputStream(origem); FileOutputStream out = new FileOutputStream(destino)) {
+			out.write(in.readAllBytes());
+		}
+	}
+
+	// 1) grava no temporário  2) copia o principal para backup datado  3) troca
+	public static void salvarSeguro(Biblioteca b, File principal) throws IOException {
+		File temp = new File(principal.getPath() + ".tmp");
+		b.salvar(temp); // se falhar aqui, o principal nem foi tocado
+		if (principal.exists()) {
+			String carimbo = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+			File copia = new File(principal.getPath() + "_" + carimbo + ".bak");
+			copiar(principal, copia); // se falhar aqui, o principal continua intacto
+			// no Windows renameTo NÃO substitui um arquivo existente: apague antes
+			if (!principal.delete()) {
+				throw new IOException("Não foi possível substituir o arquivo principal");
+			}
+		}
+		if (!temp.renameTo(principal)) {
+			throw new IOException("Não foi possível renomear o temporário");
+		}
+	}
+
+	// cópias da mais recente para a mais antiga
+	public static File[] listarCopias(File pasta) {
+		File[] todos = pasta.listFiles();
+		if (todos == null) {
+			return new File[0];
+		}
+		int n = 0;
+		File[] copias = new File[todos.length];
+		for (File f : todos) {
+			if (f.isFile() && f.getName().endsWith(".bak")) {
+				copias[n++] = f;
+			}
+		}
+		copias = Arrays.copyOf(copias, n);
+		// ordena pela data de modificação, decrescente (pode copiar sem decorar a sintaxe)
+		Arrays.sort(copias, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
+		return copias;
+	}
+
+	public static void mostrarCopias(File pasta) {
+		for (File f : listarCopias(pasta)) {
+			System.out.println(f.getName() + " | " + new Date(f.lastModified()) + " | " + f.length() + " bytes");
+		}
+	}
+
+	// só restaura se a cópia consegue ser desserializada como Biblioteca
+	public static void restaurar(File copia, File principal) throws IOException, ClassNotFoundException {
+		Biblioteca.carregar(copia); // lança exceção se a cópia estiver corrompida
+		copiar(copia, principal);
+	}
+
+	public static boolean excluirComConfirmacao(File copia, Scanner leitor) {
+		System.out.println("Excluir " + copia.getName() + "? (s/n)");
+		if (leitor.nextLine().equalsIgnoreCase("s")) {
+			boolean ok = copia.delete(); // devolve false se não conseguiu
+			System.out.println(ok ? "Cópia excluída" : "Falha ao excluir");
+			return ok;
+		}
+		System.out.println("Operação cancelada");
+		return false;
+	}
+}
+```
+
+
+## 11. Q8 — Organizar arquivos por extensão
+
+**`OrganizarPorExtensao.java`**
+```java
+import java.io.File;
+
+public class OrganizarPorExtensao {
+
+	public void organizar(File pasta) {
+		File[] itens = pasta.listFiles();
+		if (itens == null) {
+			System.out.println("Falha na listagem");
+			return;
+		}
+		String movidos = "";
+		String falhas = "";
+		for (File f : itens) {
+			if (!f.isFile()) {
+				continue; // só arquivos da pasta; subpastas ficam como estão
+			}
+			String nome = f.getName();
+			int ponto = nome.lastIndexOf('.');
+			boolean semExtensao = ponto <= 0; // sem ponto (ou arquivo oculto ".algo")
+			String extensao = semExtensao ? "sem_extensao" : nome.substring(ponto + 1).toLowerCase();
+			String base = semExtensao ? nome : nome.substring(0, ponto);
+			String ponto_ext = semExtensao ? "" : nome.substring(ponto);
+
+			File destinoPasta = new File(pasta, extensao);
+			if (!destinoPasta.exists() && !destinoPasta.mkdir()) {
+				falhas += nome + " (não criou a pasta " + extensao + ")\n";
+				continue;
+			}
+			File destino = new File(destinoPasta, nome);
+			int n = 2;
+			while (destino.exists()) { // já existe: relatorio_2.pdf, relatorio_3.pdf...
+				destino = new File(destinoPasta, base + "_" + n + ponto_ext);
+				n++;
+			}
+			if (f.renameTo(destino)) { // renameTo MOVE; devolve false (sem exceção) se falhar
+				movidos += nome + " -> " + destino.getPath() + "\n";
+			} else {
+				falhas += nome + " (renameTo falhou)\n";
+			}
+		}
+		System.out.println("Movidos:\n" + movidos);
+		System.out.println("Falhas:\n" + falhas);
+	}
+}
+```
+
+
+## 12. Q9 — Inventário recursivo em CSV
+
+Recursão: o método chama a si mesmo para cada subpasta. Contadores e o `PrintWriter` ficam como **atributos**. O CSV deve ficar **fora** da raiz analisada.
+
+**`Inventario.java`**
+```java
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.PrintWriter;
+
+public class Inventario {
+	private int arquivos;
+	private int pastas;
+	private long total;
+	private File maior;
+	private String falhas = "";
+	private PrintWriter csv;
+
+	// a saída deve ficar FORA da pasta analisada, senão entra no próprio inventário
+	public void gerar(File raiz, File saida) throws FileNotFoundException {
+		try (PrintWriter pw = new PrintWriter(saida)) {
+			csv = pw;
+			pw.println("caminho;extensao;tamanho");
+			percorrer(raiz, "");
+		}
+		System.out.println("Arquivos: " + arquivos + " | Subpastas: " + pastas + " | Total: " + total + " bytes");
+		if (maior != null) {
+			System.out.println("Maior: " + maior.getPath());
+		}
+		if (!falhas.isEmpty()) {
+			System.out.println("Não listadas:\n" + falhas);
+		}
+	}
+
+	private void percorrer(File pasta, String relativo) {
+		File[] itens = pasta.listFiles();
+		if (itens == null) { // não conseguiu listar: registra e continua
+			falhas += pasta.getPath() + "\n";
+			return;
+		}
+		for (File item : itens) {
+			String caminho = relativo + item.getName();
+			if (item.isDirectory()) {
+				pastas++;
+				percorrer(item, caminho + "/"); // recursão: o método chama a si mesmo
+			} else {
+				arquivos++;
+				total += item.length();
+				if (maior == null || item.length() > maior.length()) {
+					maior = item;
+				}
+				String nome = item.getName();
+				int ponto = nome.lastIndexOf('.');
+				String extensao = ponto <= 0 ? "" : nome.substring(ponto + 1);
+				csv.println(caminho + ";" + extensao + ";" + item.length());
+			}
+		}
+	}
+}
+```
+
+
+## 13. POO básico (classe abstrata, herança, polimorfismo, associação)
+
+Mapa **UML → Java**: `{abstract}`/itálico → `abstract` na classe e no método (sem corpo) · seta de herança → `extends` + `super(...)` **na primeira linha** do construtor · atributo `- x: int` → `private int x` · método `+ getX()` → `public` · associação `0..*` → `ArrayList<...>` como atributo `private`, **inicializado vazio no construtor** · "sem `instanceof`" → chamar o método abstrato da superclasse (polimorfismo) · validações → `throw new IllegalArgumentException("mensagem")` quando o enunciado manda.
+
+**`Pizza.java`**
+```java
+public abstract class Pizza { // abstract: não dá para criar "uma pizza genérica"
+	private String nome;
+	private double precoBase;
+
+	public Pizza(String nome, double precoBase) {
+		if (nome == null || nome.isBlank()) {
+			throw new IllegalArgumentException("Nome deve ser informado");
+		}
+		if (precoBase <= 0) {
+			throw new IllegalArgumentException("Preço base deve ser maior que zero");
+		}
+		this.nome = nome;
+		this.precoBase = precoBase;
+	}
+
+	public String getNome() {
+		return nome;
+	}
+
+	public double getPrecoBase() {
+		return precoBase;
+	}
+
+	public abstract double calcularPreco(); // sem corpo: cada subclasse implementa
+}
+```
+
+**`PizzaSalgada.java`**
+```java
+public class PizzaSalgada extends Pizza {
+	private double valorBorda; // 0 quando não há borda recheada
+
+	public PizzaSalgada(String nome, double precoBase, double valorBorda) {
+		super(nome, precoBase); // primeira linha: inicializa a parte da superclasse
+		if (valorBorda < 0) {
+			throw new IllegalArgumentException("Valor da borda não pode ser negativo");
+		}
+		this.valorBorda = valorBorda;
+	}
+
+	public double getValorBorda() {
+		return valorBorda;
+	}
+
+	@Override
+	public double calcularPreco() {
+		return getPrecoBase() + valorBorda; // atributo private da mãe: use o getter
+	}
+}
+```
+
+**`PizzaDoce.java`**
+```java
+public class PizzaDoce extends Pizza {
+	private double valorCobertura;
+
+	public PizzaDoce(String nome, double precoBase, double valorCobertura) {
+		super(nome, precoBase);
+		if (valorCobertura < 0) {
+			throw new IllegalArgumentException("Valor da cobertura não pode ser negativo");
+		}
+		this.valorCobertura = valorCobertura;
+	}
+
+	public double getValorCobertura() {
+		return valorCobertura;
+	}
+
+	@Override
+	public double calcularPreco() {
+		return getPrecoBase() + valorCobertura;
+	}
+}
+```
+
+**`Cardapio.java`**
+```java
+import java.util.ArrayList;
+
+public class Cardapio {
+	private String nome;
+	private ArrayList<Pizza> pizzas; // associação 0..*: cardápio conhece as pizzas
+
+	public Cardapio(String nome) {
+		this.nome = nome;
+		this.pizzas = new ArrayList<Pizza>(); // coleção inicialmente VAZIA
+	}
+
+	public String getNome() {
+		return nome;
+	}
+
+	public void adicionarPizza(Pizza p) {
+		pizzas.add(p);
+	}
+
+	public double calcularTotal() {
+		double total = 0;
+		for (Pizza p : pizzas) {
+			total += p.calcularPreco(); // polimorfismo: sem instanceof
+		}
+		return total;
+	}
+}
+```
+
+
+JUnit 5 (padrão; **não rodei aqui**): no Eclipse, botão direito no projeto → *Build Path → Add Library → JUnit 5*.
+
+```java
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.junit.jupiter.api.Test;
+
+class TesteCardapio {
+	@Test
+	void totalDasPizzas() {
+		Cardapio c = new Cardapio("Casa");
+		c.adicionarPizza(new PizzaSalgada("Calabresa", 40, 8));
+		c.adicionarPizza(new PizzaDoce("Chocolate", 35, 5));
+		assertEquals(88.0, c.calcularTotal(), 0.001);
+	}
+}
+```
+
+## 14. Trechos de uma linha (dos slides)
+
+```java
+// slide 10: bytes
+FileOutputStream fos = new FileOutputStream(arquivo);        // recria (apaga o que havia)
+FileOutputStream fos2 = new FileOutputStream(arquivo, true); // acrescenta
+fos.write(79);                                               // 1 byte (só os 8 bits de baixo)
+int dado; while ((dado = fis.read()) != -1) { ... }         // -1 = fim
+byte[] tudo = fis.readAllBytes();                            // arquivo inteiro de uma vez
+
+// slide 11: primitivos (feche só o mais externo)
+DataOutputStream dos = new DataOutputStream(new FileOutputStream(f));
+dos.writeDouble(preco); dos.writeBoolean(true); dos.writeUTF("FURB"); dos.close();
+DataInputStream dis = new DataInputStream(new FileInputStream(f));  // lê na MESMA ordem
+
+// slide 12: texto
+PrintWriter pw = new PrintWriter(new File("etc/texto.txt"));        // recria
+PrintWriter pw2 = new PrintWriter(new FileOutputStream(arquivo, true)); // acrescenta
+pw.println("linha"); pw.printf("Preço: %.2f", 1234.5); pw.close();
+Scanner sc = new Scanner(new File("etc/texto.txt"));
+while (sc.hasNextLine()) { String linha = sc.nextLine(); }
+PrintWriter u = new PrintWriter("etc/arq.txt", "UTF-8");            // codificação na gravação
+Scanner s8 = new Scanner(new File("etc/arq.txt"), "UTF-8");         // e na leitura
+
+// slide 13: objetos
+try (ObjectOutputStream o = new ObjectOutputStream(new FileOutputStream(f))) { o.writeObject(obj); }
+try (ObjectInputStream i = new ObjectInputStream(new FileInputStream(f))) { Tipo t = (Tipo) i.readObject(); }
+private static final long serialVersionUID = 1L;
+private transient String naoGravar;
+```

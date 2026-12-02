@@ -1,0 +1,289 @@
+# CABEÇALHOS PARA COLAR NO ECLIPSE — Questões 1 a 7 e 10
+
+**Como usar:** cada bloco `/* ... */` abaixo vai no **topo da classe principal** da questão: depois da linha `package` e dos `import`, e **antes** de `public class ...`. Copie só o que está dentro do bloco de código (do `/*` ao `*/`). Para as questões com várias classes, há também uma linha de comentário para colar acima das classes de apoio.
+
+As questões 8, 9, 10 (parte 2) e a Pizzaria já têm o cabeçalho dentro do `.java` (vão no ZIP `NOVOS_CODIGOS_ECLIPSE.zip`).
+
+---
+
+## Questão 1 — colar em `Questao1/Questao1.java` (acima de `public class Questao1`)
+
+```java
+/*
+ * QUESTÃO 1 — Inspeção de um caminho
+ *
+ * ENUNCIADO (resumo): ler um caminho; dizer se existe. Se existir: é arquivo ou diretório; mostrar nome,
+ * caminho absoluto e permissões de leitura e escrita. Se for arquivo, mostrar também o tamanho em bytes.
+ *
+ * COMO O CÓDIGO FUNCIONA:
+ *  - new File(caminho) NÃO cria nada no disco: só cria um objeto que representa o caminho.
+ *  - Quem responde de verdade é o sistema de arquivos, quando chamamos os métodos:
+ *      exists() -> isFile() (senão é diretório) -> getName() / getAbsolutePath() -> canWrite() / canRead() -> length().
+ *  - length() só faz sentido para ARQUIVO (por isso fica dentro de if (f.isFile())).
+ *  - canRead()/canWrite() devolvem boolean: imprimir o boolean OU usar if/else ("Pode ler" / "Não pode ler").
+ *
+ * ARMADILHAS: esquecer o ramo do "não existe"; confundir getName() (só o nome) com getAbsolutePath() (caminho inteiro);
+ *   chamar length() em pasta.
+ * PARA ADAPTAR: "data da última modificação" -> f.lastModified() (long, em milissegundos; use new Date(...) para exibir);
+ *   "é oculto?" -> f.isHidden().
+ */
+```
+
+## Questão 2 — colar em `Questao2/Questao2.java`
+
+```java
+/*
+ * QUESTÃO 2 — Criar a estrutura de um projeto
+ *
+ * ENUNCIADO (resumo): pedir a pasta-base e o nome do projeto. Criar, dentro da pasta-base, a pasta do projeto com as
+ * subpastas dados, relatorios e backup e o arquivo VAZIO README.txt. Informar o que foi criado e o que já existia.
+ * Se parte da estrutura já existe, completar o que falta e preservar o que existe. Se um ARQUIVO ocupar o caminho de
+ * uma pasta, informar o conflito.
+ *
+ * COMO O CÓDIGO FUNCIONA — um molde único, repetido para o projeto, para cada subpasta e para o README:
+ *      não existe                 -> tenta criar (mkdir). Deu certo = "criado"; false = "falha".
+ *      existe e é do tipo certo   -> "já existia" (não mexe).
+ *      existe e é do tipo errado  -> "conflito" (ex.: um arquivo chamado "backup" no lugar da pasta).
+ *  - Primeiro valida a pasta-base: if (!pasta.isDirectory()) -> avisa e return (não cria caminhos inventados).
+ *  - As subpastas ficam dentro de if (novoProjeto.isDirectory()), e NÃO dentro do "criou o projeto": assim o programa
+ *    completa uma estrutura que já existia pela metade (2ª execução, ou depois de apagar uma subpasta).
+ *  - README vazio: new PrintWriter(readme).close(). O construtor do PrintWriter cria o arquivo; o close() o fecha vazio.
+ *    Dá FileNotFoundException se a pasta não existir -> vai para o catch e conta como "falha".
+ *  - Cada resultado é acumulado em uma String (criado / jaExistia / conflito / falha) e impresso só no final.
+ *
+ * ARMADILHAS: mkdir() cria só o último nível e devolve false (sem exceção) se não conseguir; mkdirs() cria a cadeia
+ *   inteira e devolve false também quando a pasta JÁ existe (por isso não serve para decidir "já existia");
+ *   o nome do item no relatório deve ser igual ao nome real da pasta; faltar o ramo do "não" deixa casos mudos.
+ * TESTE (3 execuções): 1ª cria tudo; 2ª diz que tudo já existia; apague "dados" e rode: recria só ele.
+ */
+```
+
+## Questão 3 — colar em `Questao3/Questao3.java`
+
+```java
+/*
+ * QUESTÃO 3 — Resumo do conteúdo de um diretório
+ *
+ * ENUNCIADO (resumo): ler o caminho de um diretório e listar o que está DIRETAMENTE nele: nome e tipo de cada item,
+ * e o tamanho em bytes dos arquivos. No fim: quantidade de arquivos, quantidade de subpastas, soma dos tamanhos dos
+ * arquivos e nome do maior arquivo (quando houver). Tratar: diretório vazio, caminho inválido, falha na listagem.
+ *
+ * COMO O CÓDIGO FUNCIONA:
+ *  - Valida em camadas: exists() -> isDirectory() -> listFiles().
+ *  - listFiles() devolve File[] com os itens do primeiro nível. Devolve NULL se não conseguiu listar (sem permissão, etc.)
+ *    e um array de length 0 se a pasta está vazia: são dois casos diferentes e os dois precisam de mensagem.
+ *  - For-each sobre o array: se isDirectory() -> conta subpasta; senão -> conta arquivo, soma length() e atualiza o maior.
+ *  - "Maior arquivo": variável File maior = null; atualiza com (maior == null || item.length() > maior.length()).
+ *    O "maior == null" vem PRIMEIRO para não dar NullPointerException no primeiro arquivo.
+ *    Se terminar null = não há arquivos (pasta só com subpastas) -> mensagem específica.
+ *  - A soma usa long (tamanho de arquivo pode passar do limite do int).
+ *
+ * ARMADILHAS: confundir null com vazio; length() de pasta não é tamanho do conteúdo; não conta recursivamente
+ *   (isso é a Questão 9); esquecer os ramos "não existe" e "não é pasta".
+ * PARA ADAPTAR: "só arquivos .txt" -> if (item.getName().endsWith(".txt")); "menor arquivo" -> inverta o > para <.
+ */
+```
+
+## Questão 4 — colar em `Questao4/Questao4.java`
+
+```java
+/*
+ * QUESTÃO 4 — Ler notas.txt (nome;nota) e gerar relatorio.txt
+ *
+ * ENUNCIADO (resumo): ler notas.txt (um estudante por linha: nome;nota, nota de 0 a 10 com PONTO decimal) e gerar
+ * relatorio.txt com nome, nota e situação (aprovado se nota >= 6,0). Linha inválida: informar o NÚMERO da linha e seguir
+ * com as demais. No fim do relatório: quantidade de aprovados, de reprovados e a média das notas válidas.
+ * Sem nenhum registro válido: informar que a média está indisponível.
+ *
+ * COMO O CÓDIGO FUNCIONA:
+ *  - Scanner(new File("notas.txt")) lê linha por linha (while hasNextLine); PrintWriter(relatorio) escreve com println.
+ *  - Contador 'linha' é incrementado a cada leitura: é ele que informa "Linha N ruim".
+ *  - texto.split(";") separa nome e nota. partes[1] pode não existir (linha sem ";") -> ArrayIndexOutOfBoundsException.
+ *  - Double.parseDouble(partes[1]) lança NumberFormatException se não for número (ex.: "abc" ou "7,5" com vírgula).
+ *    NumberFormatException É UM IllegalArgumentException, por isso o catch (ArrayIndexOutOfBoundsException |
+ *    IllegalArgumentException e) pega os dois e ainda pega os "throw new IllegalArgumentException" que nós mesmos lançamos
+ *    (nome em branco; nota fora de 0..10).
+ *  - A validação da nota usa !(nota >= 0 && nota <= 10): também rejeita NaN (parseDouble("NaN") é aceito pelo Java!).
+ *  - Só depois de TUDO validado é que se atualiza aprovados/reprovados/média/validos e se escreve a linha: linha inválida
+ *    não suja o relatório nem as contas (por isso o try envolve o bloco inteiro).
+ *  - Média = soma / validos; se validos == 0 não se divide (evita NaN) e escreve "média indisponível".
+ *  - saida.close() obrigatório: sem ele o PrintWriter pode deixar o arquivo vazio (o texto fica no buffer).
+ *
+ * ARMADILHAS: contar a linha só quando válida (o número deve ser da linha do arquivo, inclusive das inválidas);
+ *   usar nextInt/nextDouble misturado com nextLine; esquecer o close(); dividir por zero na média.
+ * PARA ADAPTAR: separador "," -> split(","); nota mínima 7 -> mude o >= 6.0; "mostrar a maior nota" -> variável double maior.
+ */
+```
+
+## Questão 5 — colar em `Questao5/Sistema.java` (classe principal) e uma linha em cada classe de apoio
+
+```java
+/*
+ * QUESTÃO 5 — Agenda de contatos em arquivo TEXTO (o padrão da professora, em 3 camadas)
+ *
+ * ENUNCIADO (resumo): agenda que grava em contatos.txt, um registro por linha: codigo;nome;telefone. Menu: cadastrar,
+ * listar, buscar por código, alterar e excluir. Código único. Na alteração preserva o código e permite mudar nome ou
+ * telefone. Após alterar ou excluir, regravar o arquivo. Se o arquivo não existir, iniciar com a agenda vazia.
+ *
+ * AS 3 CAMADAS (ordem de dependência: base primeiro):
+ *   Contato  = dado + validação (setters lançam MenorIgual0Exception / CampoVazioException; nome e telefone sem ";"
+ *              porque ";" é o separador do arquivo). umaLinha() monta "codigo;nome;telefone". NUNCA imprime.
+ *   Agenda   = regras + arquivo. Map<Integer, Contato> (chave = código: achar/remover/checar duplicado rápido).
+ *   Sistema  = menu e Scanner. main só faz new Sistema(). É a única classe que imprime.
+ *
+ * COMO O ARQUIVO É TRATADO (o ponto mais cobrado):
+ *  - carregar() é PRIVATE, roda UMA vez no construtor da Agenda. Se !arquivo.exists() -> return (agenda vazia; não cria
+ *    arquivo vazio). Senão: Scanner linha a linha, split(";"), new Contato(...) e put no Map.
+ *  - cadastrar = APPEND: valida (null / código repetido) -> put no Map -> new FileOutputStream(arquivo, true) + PrintWriter
+ *    -> println(c.umaLinha()) -> close(). O "true" é o que preserva as linhas antigas.
+ *  - alterar / excluir = REGRAVAR TUDO: mexe no Map (e no objeto) e chama reescrever(): new FileOutputStream(arquivo)
+ *    SEM true (recria o arquivo) e escreve todos os contatos do Map. Chamar c.setNome() sozinho muda só a memória:
+ *    sem reescrever(), o arquivo fica desatualizado (erro clássico).
+ *  - alterar: parâmetro null = "mantém"; o Sistema converte Enter em branco para null com isBlank().
+ *  - Sistema: do { menu; opcao = Integer.parseInt(leitor.nextLine()); switch ... } while (opcao != 0). Um try por operação;
+ *    "default" = opção inexistente. Lemos tudo com nextLine() para não deixar "\n" pendente no buffer.
+ *
+ * TRATAMENTO NO MENU: aqui MenorIgual0Exception e CampoVazioException estendem IllegalArgumentException (unchecked), por isso o
+ * catch interno (FileNotFoundException | IllegalArgumentException) já os pega: dado inválido mostra a mensagem e VOLTA ao menu.
+ * Se as suas exceções forem checked (extends Exception), inclua-as nesse catch interno, senão caem no catch externo e encerram o programa.
+ * ARMADILHAS: FileOutputStream sem "true" no cadastrar apaga a agenda; esquecer close(); esquecer reescrever() após alterar.
+ */
+```
+
+Linhas para colar acima de `public class Contato` e `public class Agenda`:
+
+```java
+// CONTATO: dado + validação. Setters validam e lançam exceção própria; umaLinha() = "codigo;nome;telefone"; não imprime nada.
+```
+```java
+// AGENDA: regras + arquivo contatos.txt. carregar() no construtor; cadastrar = append (true); alterar/excluir = reescrever() (sem true).
+```
+
+## Questão 6 — colar em `Questao6/Sistema.java`
+
+```java
+/*
+ * QUESTÃO 6 — Medições de temperatura em arquivo BINÁRIO (medicoes.dat)
+ *
+ * ENUNCIADO (resumo): gravar medições em medicoes.dat; cada registro tem, NESTA ORDEM: código do sensor (int),
+ * temperatura (double), validada (boolean). Permitir ACRESCENTAR medições preservando as existentes, listar todas e,
+ * no fim da listagem, mostrar a média das temperaturas das medições VALIDADAS; mensagem específica se nenhuma foi validada.
+ *
+ * ESTRUTURA: Medicao (dado + validação) / ListaMedicoes (arquivo + regras) / Sistema (teste com 3 cenários).
+ *
+ * COMO O ARQUIVO É TRATADO:
+ *  - Registro de tamanho fixo: writeInt (4) + writeDouble (8) + writeBoolean (1) = 13 bytes por medição.
+ *  - Gravar: new FileOutputStream(arquivo, true) -> new DataOutputStream(fos) -> writeInt, writeDouble, writeBoolean.
+ *    O "true" acrescenta ao final (sem ele cada cadastro apagaria as medições anteriores).
+ *    try-with-resources fecha o stream mais externo (o Data...Stream) sozinho.
+ *  - Ler (carregar, no construtor): se !exists() -> return. Depois while (true) { readInt; readDouble; readBoolean; add }.
+ *    Não existe sentinela como -1 (qualquer valor pode ser dado real): o fim é sinalizado pela EOFException lançada pelo
+ *    readXxx(). Ela interrompe o while(true) e cai no catch (EOFException e) { } VAZIO (é o fim normal, não um erro).
+ *  - A ORDEM de leitura tem que ser idêntica à de escrita; senão os bytes são interpretados no tipo errado (lixo).
+ *  - mediaValidadas(): percorre a lista, soma só as validadas e conta; se validados == 0 lança
+ *    NenhumaMedicaoValidadaException (mensagem fixa) em vez de dividir por zero.
+ *  - Sistema.main só faz new Sistema(); o Sistema apaga medicoes.dat no início para o teste ser repetível.
+ *
+ * ARMADILHAS: write(int) grava 1 byte (use writeInt); esquecer o catch de EOFException; ler em outra ordem; esquecer o "true".
+ * PARA ADAPTAR: novo campo String -> writeUTF/readUTF (2 + n bytes, o registro deixa de ter tamanho fixo);
+ *   média de todas -> tire o if (m.isValidada()).
+ */
+```
+
+Linhas para `Medicao` e `ListaMedicoes`:
+
+```java
+// MEDICAO: código (>0), temperatura, validada. Valida no setter (MenorIgual0Exception). imprimirDados() devolve texto; não imprime.
+```
+```java
+// LISTAMEDICOES: carregar() lê medicoes.dat até EOFException; cadastrar() grava em append (true) e adiciona na lista; mediaValidadas().
+```
+
+## Questão 7 — colar em `Questao7/Sistema.java`
+
+```java
+/*
+ * QUESTÃO 7 — Controle de estoque em arquivo BINÁRIO (estoque.dat)
+ *
+ * ENUNCIADO (resumo): para cada produto guardar, NESTA ORDEM: código (int), quantidade disponível (int) e preço
+ * unitário (double). Menu: cadastrar, listar, registrar entrada, registrar saída. Impedir código duplicado e saída
+ * maior que o saldo. Ao registrar movimentação, localizar o produto pelo código e atualizar a quantidade no arquivo,
+ * preservando o tamanho e os demais dados.
+ *
+ * ESTRUTURA: Produto (dado + regras de estoque) / ListaProdutos (arquivo + Map<Integer, Produto>) / Sistema (menu).
+ *
+ * COMO O ARQUIVO É TRATADO:
+ *  - Registro fixo: writeInt (4) + writeInt (4) + writeDouble (8) = 16 bytes por produto.
+ *  - cadastrar: valida (null; containsKey -> CodigoDuplicadoException) ANTES de gravar; grava em APPEND (true) e só então
+ *    coloca no Map. Se a gravação falhar, o Map não fica com um produto que não está no arquivo.
+ *  - carregar (construtor): !exists -> return; while (true) { readInt, readInt, readDouble; new Produto; put } e
+ *    catch (EOFException) vazio = fim do arquivo.
+ *  - registrarEntrada/registrarSaida: buscar(codigo) (lança ProdutoNaoEncontradoException se não existe) -> altera o OBJETO
+ *    (adicionarEstoque / retirarEstoque: qnt > 0; saída não pode passar do saldo = SaldoInsuficienteException) -> reescrever().
+ *  - reescrever(): new FileOutputStream(arquivo) SEM true + escreve todos os produtos do Map. O arquivo continua com o mesmo
+ *    número de registros e o mesmo tamanho (16 x qtd), só a quantidade mudou.
+ *  - Sistema: do/while com switch (case 0 = sair, default = "Opção inválida"); um catch único com todas as exceções
+ *    próprias + IOException; imprime e.getMessage().
+ *
+ * ATENÇÃO (stress test): o enunciado pede atualizar "somente o campo da quantidade no próprio arquivo". Regravar todos os
+ * produtos preserva tamanho e dados, mas não é uma edição pontual. Os slides não trazem RandomAccessFile; a posição do
+ * campo quantidade do registro i seria i * 16 + 4. Se a prova exigir edição pontual, explique que regravou o arquivo
+ * inteiro com o mesmo conteúdo e o mesmo tamanho (a solução segura com o que a matéria deu).
+ * ARMADILHAS: mudar o objeto e esquecer reescrever(); mudar a ordem dos campos na leitura; nextInt misturado com nextLine
+ *   (aqui só nextInt/nextDouble: consistente).
+ */
+```
+
+Linhas para `Produto` e `ListaProdutos`:
+
+```java
+// PRODUTO: código (>0), qntDisponivel (>=0), preco (>0). adicionarEstoque/retirarEstoque validam qnt > 0 e saldo suficiente.
+```
+```java
+// LISTAPRODUTOS: Map por código; arquivo estoque.dat com registro de 16 bytes; cadastrar = append; entrada/saída = reescrever().
+```
+
+## Questão 10 (parte 1) — colar em `Questao10/Biblioteca.java` (a classe principal; não tem main)
+
+```java
+/*
+ * QUESTÃO 10 (parte 1) — Biblioteca com SERIALIZAÇÃO (biblioteca.ser)
+ *
+ * ENUNCIADO (resumo): classes Livro, Emprestimo e Biblioteca. A biblioteca guarda a coleção de livros e o histórico de
+ * empréstimos. Cadastrar livros, consultar os disponíveis, registrar empréstimo e devolução; impedir novo empréstimo de
+ * livro já emprestado. Serializar o objeto Biblioteca em biblioteca.ser; ao iniciar, carregar o estado salvo; se o
+ * arquivo não existir, começar com biblioteca vazia.
+ *
+ * O QUE É SERIALIZAÇÃO: transformar o objeto inteiro (com tudo o que ele referencia) em bytes, e o contrário na leitura.
+ *  - implements Serializable é uma interface de MARCAÇÃO (não tem métodos): só autoriza o Java a serializar.
+ *    TODAS as classes do grafo precisam dela (Biblioteca, Livro, Emprestimo), senão NotSerializableException ao gravar.
+ *  - private static final long serialVersionUID = 1L; versiona a classe. Se o arquivo foi gravado com outra versão,
+ *    a leitura lança InvalidClassException. Sem declarar, o Java calcula um número pelo conteúdo da classe: mexer na
+ *    classe invalida arquivos antigos.
+ *  - transient = campo NÃO gravado (volta null/0). static nunca é gravado. O construtor NÃO roda na leitura.
+ *
+ * COMO O CÓDIGO FUNCIONA:
+ *  - salvar(File): try (FileOutputStream + ObjectOutputStream) { oos.writeObject(this); }   UM writeObject grava a
+ *    Biblioteca inteira: o Map de livros e a lista de empréstimos vão junto.
+ *  - static carregar(File): se !exists() devolve new Biblioteca() (vazia); senão
+ *    (Biblioteca) ois.readObject() com CAST. Lança IOException e ClassNotFoundException (classe desconhecida).
+ *    É static porque ainda NÃO existe objeto Biblioteca: ela é quem cria e devolve o objeto.
+ *  - ObjectOutputStream NÃO faz append: cada novo stream escreve um cabeçalho (4 bytes); gravar com "true" e ler depois dá
+ *    StreamCorruptedException. Para salvar de novo, regrave o objeto inteiro (sem true).
+ *  - Regras: emprestar(codigo, data) acha o livro, cria o Emprestimo PRIMEIRO (valida data) e só depois livro.emprestar()
+ *    (lança LivroJaEmprestadoException); assim um dado inválido não deixa o livro marcado como emprestado.
+ *
+ * ARMADILHAS: esquecer Serializable em uma das classes; usar Scanner/DataInputStream para ler o .ser; fazer vários readObject
+ *   para um único writeObject; esquecer o cast.
+ * PARTE 2 (cópia de segurança com data, listar, restaurar, excluir): arquivo BackupBiblioteca.java (no ZIP).
+ */
+```
+
+Linhas para `Livro` e `Emprestimo`:
+
+```java
+// LIVRO: código, autor, título, emprestado (boolean). emprestar()/devolver() lançam exceção se já está (ou não está) emprestado. Serializable.
+```
+```java
+// EMPRESTIMO: código, Livro, dataEmprestimo e dataDevolucao (String). Serializable (o Livro dentro dele também precisa ser).
+```

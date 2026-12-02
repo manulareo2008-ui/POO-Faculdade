@@ -1,0 +1,246 @@
+# RESUMO DA TEORIA — Prova 3 (leia hoje à noite e amanhã cedo; na teórica NÃO há consulta)
+
+## Como responder na prova (a fórmula que funcionou)
+
+Nas perguntas "explique/justifique", a nota vem de **apontar a peça do código** e dizer **o efeito dela**.
+
+- Fraco: "nada impede de gravar duas vezes".
+- Forte: "o `true` no `FileOutputStream` acrescenta no fim em vez de recriar o arquivo; por isso a segunda execução soma 18 + 18 = 36 bytes".
+
+Modelo de frase: **"Por causa de [peça do código], [o que acontece], então [consequência]."**
+
+A Prova 2 tinha 10 questões de 0,5: explicar diferença, "o que muda se", "por que funciona", saída no console, LACUNA, "para que serve", ler stack trace, uma múltipla escolha.
+
+---
+
+## 1. `new File` não cria nada; `mkdir` × `mkdirs`
+
+Você perguntou: *"a linha `new File("data.txt")` cria o objeto File que tem o caminho... quando essa conexão acontece, o caminho é criado?"*
+
+**Não.** `new File(...)` guarda um caminho na memória. Nada acontece no disco.
+
+| Linha | O que acontece no disco |
+|---|---|
+| `new File(...)` | nada |
+| `f.exists()` | pergunta ao disco (true/false) |
+| `new FileInputStream(arquivo)` | abre para **ler**; `FileNotFoundException` se não existir. **Não cria nada** |
+| `new FileOutputStream(arquivo)` | **cria o arquivo** (ou o recria vazio), já nessa linha, antes de qualquer `write` |
+| `new FileOutputStream(arquivo, true)` | cria se não existir; se existir, **acrescenta** |
+
+Atenção ao seu erro de hoje: `new FileInputStream(arquivo, true)` **não existe**. O `true` é só do `FileOutputStream`.
+
+Nenhum stream cria **pastas**: a pasta do caminho tem de existir, senão `FileNotFoundException`.
+
+**`mkdir` × `mkdirs`** (você acertou: false, false, true). Com `C:\dados` existindo e `C:\dados\2026` não:
+- `f.exists()` → false (o caminho não existe).
+- `f.mkdir()` → **false**, sem exceção: cria só o último nível, e o pai (`2026`) não existe.
+- `f.mkdirs()` → **true**: cria a cadeia toda.
+
+Cuidados: o `mkdirs()` vai na **pasta** (`arquivo.getParentFile().mkdirs()`), nunca no arquivo (criaria uma pasta com o nome do arquivo). E ele devolve `false` também quando a pasta **já existe**, então teste `if (!pasta.exists())` antes.
+
+Se a pasta de um `FileOutputStream` não existe: **`FileNotFoundException`**. O `new File(...)` da linha anterior não lança nada porque só montou o objeto-caminho.
+
+---
+
+## 2. Quantos bytes cada `write` grava
+
+Você perguntou: *"`dos.writeInt(p.getCodigo())` grava o código em bytes + 2 bytes? Se fosse double, String ou boolean, seriam mais quantos?"*
+
+**`writeInt` grava 4 bytes, só isso.** O "+ 2" existe **apenas no `writeUTF`**, porque é ali que se grava o tamanho do texto na frente.
+
+| Método | Bytes |
+|---|---|
+| `writeBoolean` / `writeByte` | 1 |
+| `writeShort` / `writeChar` | 2 |
+| `writeInt` / `writeFloat` | 4 |
+| `writeLong` / `writeDouble` | 8 |
+| `writeUTF(String)` | **2 + n** (n = bytes do texto; sem acento 1 por caractere, letra acentuada 2) |
+
+Exemplos:
+- Registro do estoque (Q7): `int` + `int` + `double` = 4 + 4 + 8 = **16 bytes** (dois produtos = 32).
+- Registro das medições (Q6): `int` + `double` + `boolean` = 4 + 8 + 1 = **13 bytes**.
+- Pergunta 1 do treino: `writeInt(10)` 4 + `writeUTF("Ana")` 2 + 3 = 5 + `writeDouble(7.5)` 8 + `writeBoolean(true)` 1 = **18 bytes**. Rodando de novo com `true` no construtor: **36**. Sem o `true`: continua 18.
+
+Quem lê: o `readInt()` lê **4 bytes** e monta um `int`; o `readDouble()` lê 8; o `readUTF()` lê 2 (o tamanho) e depois n. O `DataInputStream` não sabe o que está lendo, só junta o número de bytes do método que você chamou. Por isso **a leitura tem de seguir a mesma ordem da gravação**. Ordem trocada com tamanhos iguais não dá erro: lê lixo em silêncio.
+
+---
+
+## 3. Texto × binário (e o `writeUTF` × `PrintWriter`)
+
+Você perguntou: *"o `writeUTF` seria usado se no segundo fosse gravada uma palavra em vez de um número, correto?"* **Correto.**
+
+```java
+PrintWriter pw = new PrintWriter(new File("a.txt"));
+pw.println(12345);          // a.txt = 7 bytes
+DataOutputStream dos = new DataOutputStream(new FileOutputStream("b.dat"));
+dos.writeInt(12345);        // b.dat = 4 bytes
+```
+
+- **a.txt = 7:** o `println` converte em **texto**; cada dígito é 1 caractere = 1 byte (5), mais `\r\n` do Windows (2).
+- **b.dat = 4:** o `writeInt` grava o **valor** do `int` em binário, **sempre 4 bytes**, sendo 1 ou 2 bilhões. (Seu erro de hoje: 15. Não existe "bytes para caber o número".)
+- No Bloco de Notas: o `a.txt` mostra `12345`; o `b.dat` mostra caracteres ilegíveis.
+- Você perguntou: *"com `PrintWriter` e `pw.println("Ana")`, 3 ou 5 bytes?"* **5 no Windows** (3 + `\r\n`). Com `print("Ana")` são 3. Em Linux/Mac o `println` soma 1 (`\n`).
+- A regra "2 + n" é **só do `writeUTF`**. O `PrintWriter` não grava tamanho; quem marca onde o registro acaba é o **separador** (`;` entre campos, quebra de linha entre registros). O 5 do `println("Ana")` ser igual ao do `writeUTF("Ana")` é coincidência.
+- Sem `pw.close()` o texto pode ficar no buffer e **o arquivo sair vazio**.
+
+---
+
+## 4. `write(int)` e o valor 44
+
+Você respondeu 45 para `write(300)`. **O certo é 44.** O `write(int)` grava **1 byte = 8 bits** e só aproveita os 8 bits de baixo do `int`. Um byte vai de **0 a 255**, então o valor gravado é o **resto da divisão por 256**: 300 − 256 = 44; 600 viraria 88. O 79 e o 105 cabem, voltam iguais.
+
+---
+
+## 5. Como a leitura sabe que acabou: `-1` × `EOFException`
+
+- `FileInputStream.read()` devolve um byte como `int` de **0 a 255** e, no fim do arquivo, **`-1`**. O `-1` serve de sinal porque nenhum byte vale isso. Por isso devolve `int` e não `byte`.
+- Laço: `while ((dado = fis.read()) != -1)` faz duas coisas na mesma linha: **lê** (avança o ponteiro) e **compara** com -1.
+- `DataInputStream`: `readInt`, `readDouble` etc. devolvem **qualquer** valor do tipo, inclusive -1. Não existe valor-sinal. Então o fim vira **exceção**: o `readXxx` **lança** `EOFException` quando faltam bytes para completar o tipo (o `readInt` precisa de 4).
+- Seu erro de hoje: dizer que a exceção "retorna false ao while". Ela **não retorna**: é **lançada**, e como o laço é `while (true)`, ela **interrompe o laço** e cai direto no `catch`, que fica **vazio** (fim normal do arquivo).
+
+---
+
+## 6. Append (`true`) × regravar tudo
+
+Você perguntou, na prática, o porquê do método `reescreverArquivo` da professora.
+
+- **Cadastrar** = `new FileOutputStream(arquivo, true)` → acrescenta uma linha no fim.
+- **Alterar / excluir** = `new FileOutputStream(arquivo)` (sem `true`) e regrava **tudo** que está no `Map`. Não existe editar uma linha no meio do arquivo.
+- Sem `true` no cadastrar: a cada cadastro o arquivo é recriado, ficando só o **último** contato.
+- Com `true` no `reescrever`: o arquivo inteiro é gravado de novo **por cima** do antigo. O contato 4 ficaria **duas vezes** (nome velho e novo). Pior: um contato **excluído** continuaria no bloco antigo e **voltaria à agenda** na próxima execução (o `carregar` leria a linha de novo).
+- `carregar()` roda **uma vez**, no construtor. Se o arquivo não existe: `return` (agenda vazia). **Não crie** o arquivo.
+- Se alterou o objeto (`c.setNome(...)`), **regrave o arquivo**: o `Map` é quem persiste.
+
+---
+
+## 7. Stack trace (ler o erro)
+
+```
+Exception in thread "main" java.io.FileNotFoundException: contatos.txt (...)
+    at java.base/java.util.Scanner.<init>(Scanner.java:639)
+    at Agenda.carregar(Agenda.java:21)
+    at Agenda.<init>(Agenda.java:15)
+    at Sistema.<init>(Sistema.java:10)
+    at Sistema.main(Sistema.java:6)
+```
+- **1ª linha:** tipo da exceção + o que a causou.
+- **1ª linha com código nosso:** `Agenda.carregar(Agenda.java:21)`. As `java.base/...` acima mostram só **onde a biblioteca percebeu**; a causa é a nossa chamada na linha 21.
+- **Linhas de baixo:** a **pilha de chamadas**. De baixo para cima é a ordem de execução (`main` → `Sistema` → `Agenda` → `carregar` → `Scanner`). Não é "onde o erro causou impacto".
+- **Correção:** `if (!arquivo.exists()) { return; }` no início do `carregar`.
+
+Na Prova 2: `at Conta.sacar(Conta.java:4)` = o problema foi **lançado** na classe `Conta`, método `sacar`, linha 4; `at Aplicacao.main(...)` = quem **chamou** (a tentativa partiu do `main`).
+
+---
+
+## 8. Serialização
+
+Você disse: *"ainda não sei o que o Serializable realmente é."*
+
+**O problema:** na memória o objeto é uma teia de referências. O arquivo só guarda bytes. **Serializar** = tirar uma foto do estado do objeto (e do que ele alcança) e gravar em bytes. **Desserializar** = reconstruir.
+
+**`Serializable` é só um carimbo:** interface de marcação, **sem nenhum método**. `implements Serializable` diz "autorizo gravar o estado deste objeto". Sem ele: **`NotSerializableException` no `writeObject`**.
+
+```java
+public class Livro implements Serializable {
+    private static final long serialVersionUID = 1L;  // versão da classe
+    private String titulo;                // vai para o arquivo
+    private transient String resumo;      // NÃO vai (volta null)
+    private static int total = 0;         // NUNCA vai (é da classe)
+}
+```
+
+**Pergunta 5 (você acertou depois de corrigir):** Programa A grava `new Livro("Iracema", "Romance...")` e Programa B só lê. Saída do B:
+1. `Iracema` (atributo normal).
+2. `null` (**`transient`** não é gravado; volta com o valor padrão).
+3. `0` (**`static` pertence à classe, não ao objeto, nunca é gravado**; o B começa com o valor inicial. Também: na leitura o **construtor não roda**).
+
+**Outros pontos:**
+- O carimbo vale para **todas** as classes que o objeto alcança (`Biblioteca` → `Livro` → ...).
+- **Um** `writeObject` e **um** `readObject` (com cast); sem laço e sem `EOFException`. `readObject()` exige `IOException` **e `ClassNotFoundException`**.
+- **`serialVersionUID`** = número de versão da classe. É gravado **junto com o objeto** e comparado na leitura. Se for diferente: **`InvalidClassException`**. Sem declarar, o Java **calcula** o número a partir do conteúdo da classe; ao acrescentar um método ou atributo, o número muda e **os arquivos antigos ficam ilegíveis**. Declarado fixo, a classe pode evoluir sem invalidar arquivos antigos. (Não é "ninguém muda o valor": isso é o `final`.)
+- **Append com `ObjectOutputStream`:** cada `ObjectOutputStream` grava um **cabeçalho** de 4 bytes. Com `true`, a gravação **funciona** (não lança erro, não sobrescreve), mas o arquivo fica com dois cabeçalhos e **a leitura** lança **`StreamCorruptedException`** ao chegar no segundo. Solução: lista em memória e regravar tudo sem `true`.
+- `salvar` é de **instância**; `carregar` é **`static`** (não existe objeto ainda; o método é que o devolve). Arquivo inexistente: devolve `new Biblioteca()`, **não** cria arquivo vazio (um arquivo vazio quebra o `ObjectInputStream`).
+
+---
+
+## 9. Codificação (texto)
+
+**Mapa de caracteres** = conjunto de símbolos (Unicode). **Codificação** = como cada símbolo vira bytes. UTF-8: **1 byte** para letras sem acento, **2 a 4** para as demais (letra acentuada = 2). UTF-16: 2 ou 4. UTF-32: sempre 4.
+
+- `"áéíóúç!"` em UTF-8: 6 letras acentuadas × 2 = 12, mais o `!` = **13 bytes**. (Você contou 12: conte as acentuadas com cuidado.)
+- Gravar numa codificação e ler em outra **troca caracteres** (por exemplo, "Ã¡" no lugar de "á").
+- Sintaxe: `new PrintWriter("etc/arq.txt", "UTF-8")` e **`new Scanner(new File("etc/arq.txt"), "UTF-8")`**. O `"UTF-8"` é o **segundo argumento do `Scanner`**. Seu erro de hoje: `new Scanner(new File("etc/arq4.txt", "UTF-8"))` compila e quebra (vira um `File` com pai `etc/arq4.txt` e filho `UTF-8`).
+
+---
+
+## 10. Exceções: tabela de consulta mental
+
+| Exceção | Quando |
+|---|---|
+| `FileNotFoundException` | pasta do caminho não existe (gravação) ou arquivo não existe (leitura) |
+| `IOException` | falha de leitura/gravação; é a "mãe" da `FileNotFoundException` (não declare as duas juntas) |
+| `SecurityException` | sem permissão |
+| `EOFException` | `readXxx` além do fim |
+| `NotSerializableException` | `writeObject` sem `Serializable` |
+| `InvalidClassException` | `serialVersionUID` diferente |
+| `StreamCorruptedException` | arquivo de objetos gravado com append |
+| `ClassNotFoundException` | `readObject` de classe desconhecida |
+| `NumberFormatException` | `Integer.parseInt("abc")` (subclasse de `IllegalArgumentException`) |
+
+---
+
+## 11. POO básico (Prova 2)
+
+**Classe abstrata:**
+- Não dá para criar objeto dela: `Funcionario f = new Funcionario("Ana");` é **erro de compilação** (o compilador recusa antes de rodar; você disse "execução", e não é).
+- `Funcionario f = new FuncionarioHorista("Ana", 20.0);` é permitido por duas razões: `FuncionarioHorista` **é um** `Funcionario` (herança), então a variável da mãe aponta para o objeto da filha (**polimorfismo**); e a filha é **concreta**, implementa os métodos abstratos.
+- Diferença abstrata × concreta: a abstrata pode ter atributos, construtor e métodos como a concreta, mas **não é instanciável** e pode ter **métodos abstratos** (sem corpo, que obrigam as subclasses concretas a implementar).
+- Trocar o método abstrato por um concreto que retorna zero: tira a **obrigação** de as subclasses implementarem `calcularArea()`, e permite que uma subclasse esqueça de implementar e herde o 0. Compila, mas perde a garantia do contrato.
+- **Polimorfismo sem `instanceof`:** `Veiculo[] veiculos = { new Carro(), new Onibus() }` funciona porque `Carro` e `Onibus` **são** `Veiculo`. Ao chamar `calcularValor()` por uma referência da mãe, o Java executa a versão do **objeto real** (sobrescrita), sem verificar o tipo.
+
+**Construtores e `super`:**
+```java
+class Pessoa  { Pessoa() { println("Pessoa"); }  Pessoa(String n) { println("Pessoa: " + n); } }
+class Aluno extends Pessoa {
+    Aluno() { println("Aluno sem parâmetros"); }
+    Aluno(String n) { super(n); println("Aluno: " + n); }
+}
+```
+- `new Aluno()` imprime: `Pessoa` / `Aluno sem parâmetros` (o `super()` vazio é **implícito**, na primeira linha).
+- `new Aluno("Maria")` imprime: `Pessoa: Maria` / `Aluno: Maria`.
+- A **mãe é construída primeiro**. `super(...)` tem de ser a **primeira linha** do construtor. LACUNA da Prova 2: `super(nome);` (porque o atributo `nome` é `private` da mãe e só ela o inicializa).
+
+**`throw`, `throws`, `try-catch`:**
+- `throw` **lança** a exceção quando uma regra é violada (idade ≤ 0).
+- `throws` na assinatura **avisa** que o método pode lançar aquele erro (quem chama precisa tratar ou repassar).
+- `try-catch` **trata**: o código arriscado fica no `try`; se lançar, o fluxo pula para o `catch` e o programa continua depois dele.
+
+**Saída no console com `try-catch`** (Prova 2, questão 9):
+```
+try { println("Início da primeira operação"); Integer.parseInt("abc"); println("Primeira operação concluída"); }
+catch (NumberFormatException e) { println("Erro na primeira operação"); }
+println("Entre as operações");
+try { int numero = Integer.parseInt("20"); println("Resultado: " + numero); }
+catch (NumberFormatException e) { println("Erro na segunda operação"); }
+println("Fim do programa");
+```
+Saída: `Início da primeira operação` / `Erro na primeira operação` / `Entre as operações` / **`Resultado: 20`** / `Fim do programa`. Ao lançar a exceção, o `println("Primeira operação concluída")` **não executa**. Atenção: na Prova 2 você escreveu "Erro na segunda operação", mas `parseInt("20")` **funciona** (não lança nada).
+
+**`protected`:** acessível na própria classe, nas classes do **mesmo pacote** e nas **subclasses** (também em outro pacote, pela herança). Alternativa **c** da Prova 2.
+
+---
+
+## 12. Erros que você cometeu hoje (releia antes de entregar)
+
+1. `FileInputStream(arquivo, true)` não existe: o `true` é do `FileOutputStream`.
+2. `writeInt` = **4 bytes**; o "+2" é só do `writeUTF`.
+3. `b.dat` com `writeInt(12345)` = **4 bytes**, não 15.
+4. `write(300)` = **44** (resto da divisão por 256), não 45.
+5. A `EOFException` é **lançada**, não "retorna false".
+6. `"áéíóúç!"` = **13** bytes (seis acentuadas).
+7. `new Scanner(new File(c), "UTF-8")`: o `"UTF-8"` fica fora do `File`.
+8. `static` e `transient` **não** vão para o arquivo; o construtor **não roda** na leitura.
+9. `InvalidClassException` é o nome da exceção do `serialVersionUID`.
+10. Classe abstrata com `new` = erro de **compilação**.
+11. Stack trace: as linhas de baixo são a **pilha de chamadas**, não "onde causou impacto".
+12. Justificativa forte = **apontar a peça do código + o efeito** (o `true`, o `transient`, o `static`).

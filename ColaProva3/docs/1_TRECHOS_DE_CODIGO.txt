@@ -1,0 +1,797 @@
+# TRECHOS DE CÓDIGO — "como faço X?" (Prova 3, parte prática)
+
+Não são classes completas: cada trecho mostra **uma ação**, com 1–2 linhas dizendo o que faz e a armadilha. Para copiar e adaptar. Os imports estão no fim do arquivo (seção 12).
+Legenda: 🔥 = peso alto na prova · ⚠️ = armadilha.
+
+Índice: 1 File · 2 Bytes · 3 Data*Stream · 4 Texto · 5 **Serialização** 🔥 · 6 Padrões de persistência · 7 Exceções · 8 Menu e Scanner · 9 POO · 10 Coleções · 11 Strings, datas, formatação · 12 Imports · 13 Erros comuns de compilação
+
+---
+
+## 1. File — sistema de arquivos
+
+```java
+File f = new File("dados.txt");            // só cria o OBJETO-caminho; não cria nada no disco
+File filho = new File(pasta, "dados.txt"); // caminho = pasta + nome (forma segura de montar caminho)
+```
+
+```java
+f.exists();  f.isFile();  f.isDirectory();   // existe? é arquivo? é pasta?
+f.getName(); f.getAbsolutePath(); f.getParent(); // só o nome | caminho completo | pasta que o contém
+f.length();                                  // tamanho em bytes (só vale para ARQUIVO)
+f.canRead(); f.canWrite();                   // boolean (use if/else para imprimir "pode"/"não pode")
+f.lastModified();                            // long, milissegundos; new Date(f.lastModified()) para exibir
+```
+
+**Listar o conteúdo de uma pasta** (`null` = falha na listagem; `length == 0` = pasta vazia: dois casos diferentes):
+```java
+File[] itens = pasta.listFiles();
+if (itens == null) {
+    System.out.println("Falha na listagem");
+} else if (itens.length == 0) {
+    System.out.println("Pasta vazia");
+} else {
+    for (File item : itens) {
+        System.out.println(item.getName() + (item.isDirectory() ? " [pasta]" : " " + item.length() + " bytes"));
+    }
+}
+```
+
+**Listar só os `.txt`** (lambda de filtro; devolve só o que der `true`):
+```java
+File[] txts = pasta.listFiles(x -> x.isFile() && x.getName().endsWith(".txt"));
+String[] nomes = pasta.list();   // só os nomes (String[]), sem File
+```
+
+**Criar pasta / arquivo vazio:**
+```java
+new File("a/b/c").mkdir();    // cria SÓ o último nível (falha se "a/b" não existe) e devolve false, sem exceção
+new File("a/b/c").mkdirs();   // cria a cadeia toda; devolve false também se JÁ existir
+new PrintWriter(arquivo).close();   // cria arquivo VAZIO (o construtor cria; close fecha)
+```
+⚠️ `new File(...)` sozinho nunca cria nada. Pasta: `mkdir/mkdirs`. Arquivo: abrir um stream/PrintWriter nele.
+
+**Apagar / mover / renomear** (todos devolvem `boolean`; **não** lançam exceção):
+```java
+boolean ok = f.delete();                 // pasta só apaga se estiver vazia
+boolean moveu = f.renameTo(new File(outraPasta, f.getName()));   // renomear = mover; no Windows não substitui destino existente
+```
+
+**Arquivo temporário** (slide 09):
+```java
+File tmp = File.createTempFile("backup", ".tmp");   // cria no diretório temporário do sistema; lança IOException
+```
+
+**Molde "criar se não existir"** (Q2):
+```java
+if (!destino.exists()) {
+    if (destino.mkdir()) { criado += nome + "\n"; } else { falha += nome + "\n"; }
+} else if (destino.isDirectory()) {
+    jaExistia += nome + "\n";
+} else {
+    conflito += nome + "\n";          // existe, mas é arquivo onde devia ser pasta
+}
+```
+
+**Percorrer TUDO (recursão)** — o método chama a si mesmo para cada subpasta (Q9):
+```java
+private void percorrer(File pasta) {
+    File[] itens = pasta.listFiles();
+    if (itens == null) { return; }           // não conseguiu listar: registra e segue
+    for (File item : itens) {
+        if (item.isDirectory()) { percorrer(item); }   // desce um nível
+        else { total += item.length(); }
+    }
+}
+```
+
+**Maior arquivo** (o `null` vem primeiro para não dar NullPointerException):
+```java
+if (maior == null || item.length() > maior.length()) { maior = item; }
+```
+
+**Extensão do nome:**
+```java
+String nome = f.getName();
+int ponto = nome.lastIndexOf('.');
+String ext = ponto <= 0 ? "sem_extensao" : nome.substring(ponto + 1).toLowerCase();  // <=0: sem ponto ou arquivo oculto
+```
+
+**Nome livre (sufixo numérico)** (Q8):
+```java
+File destino = new File(pastaDestino, nome);
+int n = 2;
+while (destino.exists()) { destino = new File(pastaDestino, base + "_" + n + extComPonto); n++; }
+```
+
+---
+
+## 2. Bytes — FileOutputStream / FileInputStream
+
+```java
+FileOutputStream fos = new FileOutputStream(f);        // RECRIA o arquivo (apaga o que havia)
+FileOutputStream fos2 = new FileOutputStream(f, true); // ACRESCENTA no final
+fos.write(79);                  // grava 1 BYTE (os 8 bits de baixo). write(300) grava 44 (300 % 256)
+fos.write("Oi".getBytes());     // write(byte[]): grava um vetor de bytes
+fos.close();
+```
+⚠️ Não cria pastas: se a pasta não existe → `FileNotFoundException`. Não existe `FileInputStream(f, true)`.
+
+**Ler byte a byte** (`-1` = fim do arquivo):
+```java
+FileInputStream fis = new FileInputStream(f);   // FileNotFoundException se não existir
+int dado;
+while ((dado = fis.read()) != -1) {             // read() devolve 0 a 255 (int); -1 só no fim
+    System.out.println(dado);
+}
+fis.close();
+```
+
+**Ler tudo de uma vez / pular bytes:**
+```java
+byte[] tudo = fis.readAllBytes();   // arquivo inteiro num vetor
+fis.skip(16);                       // pula 16 bytes (ponteiro avança); no Data*Stream serve p/ chegar num registro
+```
+
+**Copiar um arquivo** (usado em backup):
+```java
+try (FileInputStream in = new FileInputStream(origem); FileOutputStream out = new FileOutputStream(destino)) {
+    out.write(in.readAllBytes());
+}
+```
+
+**Try-with-resources** — fecha sozinho (na ordem inversa), mesmo com erro; dispensa `close()`:
+```java
+try (FileOutputStream fos = new FileOutputStream(f)) { fos.write(1); }
+```
+
+---
+
+## 3. Data*Stream — tipos primitivos em binário
+
+**Tamanhos:** `boolean`/`byte` = 1 · `short`/`char` = 2 · `int`/`float` = 4 · `long`/`double` = 8 · `writeUTF(s)` = 2 + nº de bytes da String (acento ocupa 2).
+
+**Gravar** (stream de dentro encadeado no de fora; só o mais externo precisa de `close`):
+```java
+try (FileOutputStream fos = new FileOutputStream(arquivo, true);       // true = acrescenta
+     DataOutputStream dos = new DataOutputStream(fos)) {
+    dos.writeInt(p.getCodigo());        // 4 bytes   (NÃO use write(int): grava 1 byte)
+    dos.writeDouble(p.getPreco());      // 8 bytes
+    dos.writeBoolean(p.isAtivo());      // 1 byte
+    dos.writeUTF(p.getNome());          // 2 + n bytes
+}
+```
+
+**Ler até o fim** — não existe "-1" aqui: o fim é a **`EOFException`**, lançada pelo `readXxx()`:
+```java
+try (FileInputStream fis = new FileInputStream(arquivo); DataInputStream dis = new DataInputStream(fis)) {
+    while (true) {
+        int codigo = dis.readInt();           // MESMA ORDEM e MESMOS tipos da gravação
+        double preco = dis.readDouble();
+        boolean ativo = dis.readBoolean();
+        String nome = dis.readUTF();
+        lista.add(new Produto(codigo, preco, ativo, nome));
+    }
+} catch (EOFException e) {
+    // fim normal do arquivo: catch VAZIO. Não é erro.
+}
+```
+⚠️ Ordem trocada = lixo silencioso (os bytes são lidos no tipo errado). `EOFException` é subclasse de `IOException`.
+
+**Tamanho do arquivo = nº de registros × tamanho fixo:** `int + int + double` = 16 bytes → `arquivo.length() / 16` registros.
+
+**Ir direto ao registro i** (registro fixo de 16 bytes; quantidade é o 2º campo = posição `i*16 + 4`):
+```java
+dis.skip((long) i * 16);          // pula i registros
+int cod = dis.readInt();
+```
+
+**Edição pontual** (só se a prova exigir; **fora dos slides** — `RandomAccessFile`):
+```java
+try (RandomAccessFile raf = new RandomAccessFile(arquivo, "rw")) {
+    raf.seek((long) i * 16 + 4);   // vai até o campo quantidade do registro i
+    raf.writeInt(novaQuantidade);  // sobrescreve só esses 4 bytes
+}
+```
+Alternativa segura com o que a matéria deu: alterar o objeto e **regravar tudo** (seção 6).
+
+---
+
+## 4. Texto — PrintWriter / Scanner
+
+**Gravar:**
+```java
+PrintWriter pw = new PrintWriter(arquivo);        // RECRIA o arquivo
+pw.println("Maria;7.5");                          // linha + separador de linha (\r\n no Windows, \n no Linux/Mac)
+pw.print("sem quebra");
+pw.printf("%s;%d%n", nome, idade);                // formatado; %n = quebra de linha portável
+pw.close();                                       // ⚠️ sem close() o texto pode ficar no buffer e o arquivo sai vazio
+```
+
+**Acrescentar** (PrintWriter não tem "append"; encadeia um FileOutputStream com `true`):
+```java
+PrintWriter pw = new PrintWriter(new FileOutputStream(arquivo, true));
+pw.println(c.umaLinha());
+pw.close();
+```
+
+**Ler linha a linha:**
+```java
+Scanner leitor = new Scanner(arquivo);            // FileNotFoundException se não existir
+while (leitor.hasNextLine()) {                    // hasNextLine para linhas; hasNext() para "palavras"
+    String linha = leitor.nextLine();
+    String[] partes = linha.split(";");           // "10;Ana;999" -> {"10","Ana","999"}
+    int codigo = Integer.parseInt(partes[0]);     // NumberFormatException se não for número
+    double nota = Double.parseDouble(partes[2]);  // só aceita PONTO decimal ("7.5"); "7,5" lança NumberFormatException
+}
+leitor.close();
+```
+
+**Tratar linha inválida e continuar** (Q4):
+```java
+int numLinha = 0;
+while (leitor.hasNextLine()) {
+    numLinha++;
+    String[] p = leitor.nextLine().split(";");
+    try {
+        double nota = Double.parseDouble(p[1]);                     // p[1] ausente -> ArrayIndexOutOfBounds
+        if (p[0].isBlank()) { throw new IllegalArgumentException("Nome em branco"); }
+        if (!(nota >= 0 && nota <= 10)) { throw new IllegalArgumentException("Nota inválida"); }  // !(...) também barra NaN
+        // só aqui: contar, somar, escrever no relatório
+    } catch (ArrayIndexOutOfBoundsException | IllegalArgumentException e) {   // NumberFormatException É IllegalArgumentException
+        System.out.println("Linha " + numLinha + " inválida");
+    }
+}
+```
+
+**Média sem dividir por zero:**
+```java
+if (validos == 0) { pw.println("Média indisponível"); } else { pw.println("Média: " + soma / validos); }
+```
+
+**Codificação (UTF-8):**
+```java
+PrintWriter pw = new PrintWriter("arq.txt", "UTF-8");        // lança FileNotFoundException E UnsupportedEncodingException
+Scanner sc = new Scanner(new File("arq.txt"), "UTF-8");      // o charset vai FORA do new File(...)
+```
+UTF-8: 1 byte p/ caractere não acentuado, 2–4 p/ os demais (`"áéíóúç!"` = 13 bytes). Se lerem com outra codificação, os acentos viram símbolos estranhos.
+
+**Conferir quantos bytes saíram:** `println(12345)` grava `12345` + `\r\n` = **7** no Windows (texto); `writeInt(12345)` grava sempre **4** (binário).
+
+⚠️ `printf("%.2f", x)` usa o **idioma do computador**: em pt-BR escreve `7,50` (vírgula), e depois `Double.parseDouble` quebra. Para arquivo, concatene (`"" + x`) ou use `String.format(Locale.US, "%.2f", x)`.
+
+---
+
+## 5. SERIALIZAÇÃO 🔥 (ObjectOutputStream / ObjectInputStream)
+
+**O que é:** converter o **objeto inteiro** (e tudo o que ele referencia) em bytes e voltar. Não precisa gravar campo por campo.
+`Serializable` é interface de **marcação** (sem métodos): só autoriza.
+
+### 5.1 Como deve ficar a classe
+
+```java
+import java.io.Serializable;
+
+public class Livro implements Serializable {
+    private static final long serialVersionUID = 1L;   // versão da classe (opcional, mas recomendado)
+
+    private int codigo;
+    private String titulo;
+    private transient Scanner leitor;       // transient = NÃO é gravado; ao ler volta null (0 / false)
+    private static int contador = 0;        // static NUNCA é gravado (pertence à classe, não ao objeto)
+    // ...construtor, getters, setters
+}
+```
+**Regra do grafo:** **todas** as classes que o objeto referencia precisam ser `Serializable` (se `Biblioteca` tem `Livro` e `Emprestimo`, os três). Falhou em uma → `NotSerializableException` **na hora de gravar**.
+`String`, wrappers (`Integer`...), `ArrayList`, `HashMap`, `File`, `Date`, arrays e enums já são serializáveis. `Scanner`, `PrintWriter` e streams **não** são → marque `transient`.
+
+### 5.2 Gravar UM objeto
+
+```java
+try (FileOutputStream fos = new FileOutputStream(arquivo);           // SEM true (veja 5.6)
+     ObjectOutputStream oos = new ObjectOutputStream(fos)) {
+    oos.writeObject(biblioteca);        // grava a Biblioteca E tudo dentro dela (Map, List, Livros, Emprestimos)
+}                                       // throws IOException
+```
+
+### 5.3 Ler UM objeto (com cast)
+
+```java
+try (FileInputStream fis = new FileInputStream(arquivo);
+     ObjectInputStream ois = new ObjectInputStream(fis)) {
+    Biblioteca b = (Biblioteca) ois.readObject();   // devolve Object: o CAST é obrigatório
+}                                                    // throws IOException, ClassNotFoundException
+```
+`ClassNotFoundException` = a classe do arquivo não existe mais no programa. É checked: precisa de `throws` ou `catch`.
+
+### 5.4 O molde que a prova costuma pedir: `salvar` + `carregar`
+
+```java
+public class Biblioteca implements Serializable {
+    private static final long serialVersionUID = 1L;
+    private Map<Integer, Livro> livros = new HashMap<>();
+    private List<Emprestimo> emprestimos = new ArrayList<>();
+
+    // INSTÂNCIA: precisa do objeto para gravar "this"
+    public void salvar(File arquivo) throws IOException {
+        try (FileOutputStream fos = new FileOutputStream(arquivo);
+             ObjectOutputStream oos = new ObjectOutputStream(fos)) {
+            oos.writeObject(this);
+        }
+    }
+
+    // ESTÁTICO: ainda NÃO existe objeto; este método é quem CRIA e devolve a Biblioteca
+    public static Biblioteca carregar(File arquivo) throws IOException, ClassNotFoundException {
+        if (!arquivo.exists()) {
+            return new Biblioteca();               // 1ª execução: biblioteca vazia
+        }
+        try (FileInputStream fis = new FileInputStream(arquivo);
+             ObjectInputStream ois = new ObjectInputStream(fis)) {
+            return (Biblioteca) ois.readObject();
+        }
+    }
+}
+```
+Uso: `Biblioteca b = Biblioteca.carregar(new File("biblioteca.ser"));` ... `b.salvar(new File("biblioteca.ser"));`
+Depois de **cada alteração relevante** (cadastrar, emprestar, devolver) chame `salvar` — o arquivo só guarda o que foi gravado.
+⚠️ Não use `Scanner`/`DataInputStream` para ler `.ser`, nem faça vários `readObject` para um único `writeObject`.
+
+### 5.5 Vários objetos no mesmo arquivo
+
+```java
+// gravar (a ORDEM importa)
+oos.writeObject("Boa noite");
+oos.writeObject(new ContaBancaria("1", "Lucas", 300));
+oos.writeInt(42);                                   // também aceita tipos primitivos (writeInt, writeDouble...)
+
+// ler (MESMA ordem e tipos)
+String s = (String) ois.readObject();
+ContaBancaria c = (ContaBancaria) ois.readObject();
+int n = ois.readInt();
+```
+
+**Ler objetos até o fim do arquivo** (quando não sabe quantos há):
+```java
+try {
+    while (true) {
+        Contato c = (Contato) ois.readObject();
+        lista.add(c);
+    }
+} catch (EOFException e) { /* fim normal */ }
+```
+
+**Gravar uma coleção inteira com UM writeObject** (mais simples que vários objetos soltos):
+```java
+oos.writeObject(listaContatos);                                   // ArrayList<Contato> é serializável
+ArrayList<Contato> lista = (ArrayList<Contato>) ois.readObject(); // cast gera aviso "unchecked" (pode ignorar)
+```
+⚠️ `map.values()` e `map.keySet()` **não** são serializáveis (são "visões"): grave o `Map` inteiro ou `new ArrayList<>(map.values())`.
+
+### 5.6 Acrescentar (append) NÃO funciona com ObjectOutputStream
+
+Cada `new ObjectOutputStream(...)` grava um **cabeçalho** de 4 bytes. Com `FileOutputStream(arquivo, true)` o arquivo fica com dois cabeçalhos: a **gravação funciona**, mas a **leitura** lança `StreamCorruptedException`.
+**Solução:** carregar tudo, alterar na memória e **regravar o arquivo inteiro** (sem `true`):
+```java
+ArrayList<Contato> lista = carregarLista();   // lê o que existe
+lista.add(novo);
+gravarLista(lista);                           // FileOutputStream(arquivo) SEM true
+```
+
+### 5.7 Exceções da serialização (decore o "quando")
+
+| Exceção | Quando | Onde acontece |
+|---|---|---|
+| `NotSerializableException` | alguma classe do grafo **não** implementa `Serializable` | ao **gravar** (`writeObject`) |
+| `InvalidClassException` | `serialVersionUID` do arquivo ≠ da classe atual (a classe mudou depois de gravar) | ao **ler** |
+| `StreamCorruptedException` | arquivo não é fluxo de serialização válido, ou tem 2 cabeçalhos (append) | ao **ler** |
+| `ClassNotFoundException` | a classe gravada não existe no programa | ao **ler** |
+| `ClassCastException` | o cast do `readObject` não é do tipo gravado | ao **ler** |
+| `EOFException` | acabou o arquivo (ou arquivo vazio) | ao **ler** |
+| `FileNotFoundException` | arquivo/pasta não existe | ao abrir o stream |
+
+`serialVersionUID`: sem declarar, o Java **calcula** um número pelo conteúdo da classe; qualquer mudança (um método novo!) gera outro número e invalida os arquivos antigos. Declarando `= 1L`, mudanças compatíveis (método novo) continuam lendo; só mude o número quando quiser **propositalmente** rejeitar arquivos antigos.
+
+### 5.8 O que acontece na leitura (comportamentos cobrados)
+
+- O **construtor da classe NÃO é executado** (nem as validações dele). Os campos são restaurados direto dos bytes.
+- `transient` volta com valor padrão (`null`, `0`, `false`). `static` não viaja: vale o que a classe tiver agora.
+- **Referência compartilhada é preservada:** se o mesmo `Livro` está no `Map` e dentro de um `Emprestimo`, depois de ler continua sendo **um objeto só** (alterar um reflete no outro), desde que tenham sido gravados no **mesmo** `writeObject`.
+- Herança: se a **mãe não** é `Serializable` e a filha é, os campos da mãe **não** são gravados, e na leitura o construtor **sem parâmetros** da mãe roda (ela precisa ter um).
+
+### 5.9 Reconstruir um campo `transient` (avançado, só se pedirem)
+
+```java
+private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
+    in.defaultReadObject();            // lê os campos normais
+    this.leitor = new Scanner(System.in);   // refaz o que era transient
+}
+```
+
+### 5.10 Validar uma cópia ("restaurar só se der para desserializar")
+
+```java
+public static boolean copiaValida(File copia) {
+    try (FileInputStream fis = new FileInputStream(copia);
+         ObjectInputStream ois = new ObjectInputStream(fis)) {
+        Object o = ois.readObject();
+        return o instanceof Biblioteca;           // lê e confere o tipo
+    } catch (IOException | ClassNotFoundException e) {
+        return false;                              // corrompida / outra versão / outra classe
+    }
+}
+```
+
+### 5.11 Salvar com segurança (temporário + cópia datada + troca) — resumo do `BackupBiblioteca`
+
+```java
+File temp = new File(principal.getPath() + ".tmp");
+biblioteca.salvar(temp);                                   // 1) grava no temporário (se falhar, o principal nem foi tocado)
+if (principal.exists()) {
+    String carimbo = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+    copiar(principal, new File(principal.getPath() + "_" + carimbo + ".bak"));   // 2) cópia datada
+    principal.delete();                                    // Windows: renameTo não substitui existente
+}
+temp.renameTo(principal);                                  // 3) o temporário vira o principal
+```
+Listar da mais recente para a mais antiga:
+```java
+Arrays.sort(copias, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));   // y antes de x = decrescente
+```
+Excluir com confirmação:
+```java
+System.out.println("Excluir " + copia.getName() + "? (s/n)");
+if (leitor.nextLine().equalsIgnoreCase("s")) {
+    System.out.println(copia.delete() ? "Excluída" : "Falha ao excluir");
+} else {
+    System.out.println("Cancelado");
+}
+```
+
+### 5.12 Regras de negócio típicas da biblioteca (Q10)
+
+```java
+// Livro: não deixa emprestar duas vezes
+public void emprestar() throws LivroJaEmprestadoException {
+    if (emprestado) { throw new LivroJaEmprestadoException(); }
+    emprestado = true;
+}
+// Biblioteca.emprestar: crie o Emprestimo ANTES de marcar o livro (se a data for inválida, o livro não fica "preso")
+Emprestimo e = new Emprestimo(emprestimos.size() + 1, livro, data);   // pode lançar CampoVazioException
+livro.emprestar();                                                    // só marca depois de tudo validado
+emprestimos.add(e);
+// devolver: achar o empréstimo ABERTO (sem data de devolução) daquele livro
+for (Emprestimo emp : emprestimos) {
+    if (emp.getLivro().getCodigo() == codigo && emp.getDataDevolucao() == null) { emp.devolver(data); achou = true; }
+}
+```
+
+---
+
+## 6. Padrões de persistência (a "receita" da professora)
+
+**Construtor da classe de regras: cria a coleção, aponta o arquivo, carrega.**
+```java
+public Agenda() throws FileNotFoundException, MenorIgual0Exception, CampoVazioException {
+    contatos = new HashMap<Integer, Contato>();
+    arquivo = new File("contatos.txt");
+    carregar();
+}
+```
+
+**`carregar` (private, só no construtor; arquivo inexistente = lista vazia, NÃO cria arquivo):**
+```java
+private void carregar() throws FileNotFoundException, MenorIgual0Exception, CampoVazioException {
+    if (!arquivo.exists()) { return; }
+    Scanner leitor = new Scanner(arquivo);
+    while (leitor.hasNextLine()) {
+        String[] p = leitor.nextLine().split(";");
+        Contato c = new Contato(Integer.parseInt(p[0]), p[1], p[2]);
+        contatos.put(c.getCodigo(), c);
+    }
+    leitor.close();
+}
+```
+
+**`cadastrar` = validar → memória → arquivo em APPEND:**
+```java
+public void cadastrar(Contato c) throws CampoVazioException, FileNotFoundException {
+    if (c == null) { throw new CampoVazioException("Contato"); }
+    if (contatos.containsKey(c.getCodigo())) { throw new IllegalArgumentException("Já existe um contato com esse código"); }
+    contatos.put(c.getCodigo(), c);
+    PrintWriter pw = new PrintWriter(new FileOutputStream(arquivo, true));   // true: preserva o que existe
+    pw.println(c.umaLinha());
+    pw.close();
+}
+```
+
+**`alterar` / `excluir` = mexe na memória e REGRAVA TUDO (sem `true`):**
+```java
+public boolean excluir(int codigo) throws FileNotFoundException {
+    if (!contatos.containsKey(codigo)) { return false; }
+    contatos.remove(codigo);
+    reescrever();
+    return true;
+}
+private void reescrever() throws FileNotFoundException {
+    PrintWriter pw = new PrintWriter(new FileOutputStream(arquivo));   // sem true: recria
+    for (Contato c : contatos.values()) { pw.println(c.umaLinha()); }
+    pw.close();
+}
+```
+⚠️ Alterar o objeto (`c.setNome(...)`) muda só a memória: **sem `reescrever()` o arquivo fica velho**.
+Versão binária do `reescrever`: mesmo desenho com `DataOutputStream` e `writeInt/writeDouble...` para cada objeto.
+
+**Alterar só o que veio informado** (`null` = manter):
+```java
+if (novoNome != null) { c.setNome(novoNome); }
+if (novoTelefone != null) { c.setTelefone(novoTelefone); }
+reescrever();
+```
+
+**Buscar (Map):** `contatos.get(codigo)` devolve `null` se não existe → ou o `Sistema` trata o `null`, ou o método lança `ProdutoNaoEncontradoException`.
+
+**Entrada/saída de estoque:**
+```java
+Produto p = buscar(codigo);       // lança exceção se não existe
+p.retirarEstoque(qnt);            // valida qnt > 0 e saldo >= qnt (SaldoInsuficienteException)
+reescrever();
+```
+
+**Regra de camadas:** o modelo **nunca** imprime e nunca lê do teclado; só `Sistema` usa `System.out` e `Scanner`. `main` só faz `new Sistema();`.
+
+---
+
+## 7. Exceções
+
+**Exceção própria (checked), mensagem fixa ou com campo:**
+```java
+public class MenorIgual0Exception extends Exception {            // extends Exception = CHECKED (obriga throws/catch)
+    public MenorIgual0Exception(String campo) { super(campo + " deve ser maior que zero"); }
+}
+public class SaldoInsuficienteException extends Exception {
+    public SaldoInsuficienteException() { super("Saldo insuficiente"); }
+}
+```
+`extends RuntimeException` seria *unchecked* (não obriga). `IllegalArgumentException` já é unchecked.
+
+**Lançar × declarar:**
+```java
+public void setPreco(double preco) throws MenorIgual0Exception {   // throws: AVISA que o método pode lançar
+    if (preco <= 0) { throw new MenorIgual0Exception("Preço"); }     // throw: LANÇA de fato (uma instância)
+    this.preco = preco;
+}
+```
+Quem chama precisa **tratar** (`try/catch`) ou **repassar** (`throws`). Construtor que chama setter que lança → o construtor também declara `throws`.
+
+**Tratar, com vários tipos:**
+```java
+try {
+    lista.registrarSaida(codigo, qnt);
+} catch (ProdutoNaoEncontradoException | SaldoInsuficienteException | MenorIgual0Exception e) {   // multi-catch: tipos SEM parentesco
+    System.out.println(e.getMessage());
+} catch (IOException e) {                    // mais específico PRIMEIRO; um catch de superclasse antes de subclasse não compila
+    System.out.println("Erro de arquivo: " + e.getMessage());
+} finally {
+    System.out.println("sempre executa");    // com ou sem exceção
+}
+```
+⚠️ `catch (Exception e)` antes de um catch específico = erro de compilação ("já tratada").
+
+**Hierarquia útil:** `FileNotFoundException`, `EOFException` → `IOException`. `NumberFormatException` → `IllegalArgumentException`. `InputMismatchException` (Scanner) → `NoSuchElementException` → `RuntimeException`.
+
+**Resultado de `try/catch` no console** (cobrado): ache **onde** a exceção sai; o que vem depois dela dentro do `try` **não executa**; o `catch` do tipo certo roda; o que vem depois do try/catch executa; `finally` sempre.
+
+**Ler stack trace:** 1ª linha = tipo + mensagem; 1ª linha com **nosso** código (ex.: `Agenda.carregar(Agenda.java:21)`) = onde estourou; linhas abaixo = quem chamou (a pilha, de baixo para cima é a ordem de execução).
+
+---
+
+## 8. Menu e Scanner
+
+**Menu com `do/while` e `switch`** (um `try` por operação):
+```java
+int opcao = -1;
+do {
+    System.out.println("1 - Cadastrar\n2 - Listar\n0 - Sair");
+    try {
+        opcao = Integer.parseInt(leitor.nextLine());
+        switch (opcao) {
+            case 1: { /* ler dados, new Objeto(...), lista.cadastrar(...) */ break; }
+            case 2: { System.out.println(lista.listar()); break; }
+            case 0: { System.out.println("Saindo..."); break; }
+            default: { System.out.println("Opção inválida"); }
+        }
+    } catch (NumberFormatException e) {
+        System.out.println("Digite um número");
+    } catch (MenorIgual0Exception | CampoVazioException e) {
+        System.out.println(e.getMessage());     // volta ao menu em vez de encerrar
+    }
+} while (opcao != 0);
+```
+⚠️ Sem `break` o `switch` "cai" no case seguinte.
+
+**Ler do teclado sem o problema do "\n" pendente:**
+```java
+int codigo = Integer.parseInt(leitor.nextLine());          // sempre nextLine + parse
+double preco = Double.parseDouble(leitor.nextLine());      // parseDouble: só PONTO ("7.5")
+```
+⚠️ `nextInt()`/`nextDouble()` deixam o Enter no buffer: o `nextLine()` seguinte devolve vazio. E `nextDouble()` usa o idioma do computador: em pt-BR espera **vírgula** (`7,5`) e `7.5` dá `InputMismatchException`.
+
+**Enter em branco = manter valor:** `if (nome.isBlank()) { nome = null; }`
+
+---
+
+## 9. POO básico (Prova 2)
+
+**Classe abstrata + herança + polimorfismo:**
+```java
+public abstract class Pizza {                       // abstract: não dá new Pizza(...) (erro de COMPILAÇÃO)
+    private String nome;
+    private double precoBase;
+    public Pizza(String nome, double precoBase) { this.nome = nome; this.precoBase = precoBase; }
+    public double getPrecoBase() { return precoBase; }
+    public abstract double calcularPreco();         // sem corpo: cada filha é OBRIGADA a implementar
+}
+
+public class PizzaDoce extends Pizza {              // extends = herança
+    private double cobertura;
+    public PizzaDoce(String nome, double precoBase, double cobertura) {
+        super(nome, precoBase);                     // PRIMEIRA linha; se omitir, o Java põe super() e a mãe precisa ter construtor vazio
+        this.cobertura = cobertura;
+    }
+    @Override
+    public double calcularPreco() { return getPrecoBase() + cobertura; }   // atributo private da mãe: use o getter
+}
+
+Pizza p = new PizzaDoce("Choc", 35, 5);   // variável da MÃE, objeto da FILHA (permitido)
+p.calcularPreco();                         // executa a versão da classe REAL do objeto (polimorfismo), sem instanceof
+```
+Saída de construtores encadeados: ao fazer `new Filha()`, o construtor da **mãe roda primeiro** (por causa do `super`), depois o da filha.
+`super.metodo()` chama a versão da mãe dentro de um método sobrescrito.
+
+**Associação 0..\*** (um objeto guarda vários): atributo `private ArrayList<Pizza> pizzas;` **inicializado no construtor** (`pizzas = new ArrayList<Pizza>();`; senão `NullPointerException`).
+
+**Modificadores de acesso:** `private` = só a própria classe · (nada) = mesmo pacote · `protected` = mesma classe + mesmo pacote + subclasses · `public` = todos.
+
+**`static`** pertence à **classe**, não ao objeto: `private static int contador = 0;` compartilhado por todos os objetos; método `static` não usa `this`.
+
+**`instanceof` / cast** (só quando necessário):
+```java
+if (p instanceof PizzaDoce) { PizzaDoce d = (PizzaDoce) p; }   // cast errado em tempo de execução = ClassCastException
+```
+
+**Sobrecarga × sobrescrita:** *sobrescrita* (`@Override`) = mesma assinatura na filha. *Sobrecarga* = mesmo nome com **parâmetros diferentes** na mesma classe.
+
+**Interface** (se aparecer): `interface Pagavel { double valor(); }` · `class Conta implements Pagavel { public double valor() { return 1; } }`. Uma classe pode implementar várias; só estende uma.
+
+**Enum:** `enum Status { ABERTO, FECHADO }` · `Status s = Status.ABERTO;` · `Status.values()` (vetor com todos) · `s.name()` · `s == Status.ABERTO`.
+
+**`toString` e `equals`:**
+```java
+@Override public String toString() { return codigo + " - " + nome; }     // o que println(objeto) mostra
+@Override public boolean equals(Object o) {
+    if (!(o instanceof Livro)) { return false; }
+    return codigo == ((Livro) o).codigo;                                 // igualdade pelo código
+}
+```
+Sem `toString`, `println(objeto)` mostra `Livro@1b6d3586`.
+
+**Validação no setter + construtor usando o setter:**
+```java
+public Produto(int codigo, double preco) throws MenorIgual0Exception {
+    setCodigo(codigo);     // reaproveita a validação do setter
+    setPreco(preco);
+}
+```
+
+**JUnit 5** (Build Path → Add Library → JUnit 5):
+```java
+import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
+
+class TesteCardapio {
+    @Test void total() {
+        Cardapio c = new Cardapio("Casa");
+        c.adicionarPizza(new PizzaSalgada("Calabresa", 40, 8));
+        assertEquals(48.0, c.calcularTotal(), 0.001);                   // esperado, obtido, tolerância (double)
+    }
+    @Test void invalido() {
+        assertThrows(IllegalArgumentException.class, () -> new PizzaDoce("X", -1, 0));   // espera a exceção
+    }
+}
+```
+
+---
+
+## 10. Coleções
+
+```java
+ArrayList<Pizza> lista = new ArrayList<>();
+lista.add(p);  lista.get(0);  lista.size();  lista.remove(p);  lista.contains(p);  lista.isEmpty();
+for (Pizza x : lista) { total += x.calcularPreco(); }          // for-each
+```
+
+```java
+Map<Integer, Contato> mapa = new HashMap<>();
+mapa.put(c.getCodigo(), c);            // chave repetida SUBSTITUI o valor
+mapa.get(10);                          // null se não existe
+mapa.containsKey(10);  mapa.remove(10);  mapa.size();  mapa.isEmpty();
+for (Contato c : mapa.values()) { ... }                // só valores
+for (Integer chave : mapa.keySet()) { ... }            // só chaves
+for (Map.Entry<Integer, Contato> e : mapa.entrySet()) { e.getKey(); e.getValue(); }   // os dois
+```
+`HashMap` **não garante ordem** de listagem (se a ordem importar: `TreeMap` ordena pela chave, `LinkedHashMap` mantém a de inserção).
+
+**Ordenar:**
+```java
+lista.sort((a, b) -> Double.compare(a.getPreco(), b.getPreco()));          // crescente
+Arrays.sort(vetor, (x, y) -> Long.compare(y.length(), x.length()));        // decrescente (y antes de x)
+```
+
+**Escolher a coleção:** busca/remoção por código → `Map`; só percorrer em ordem → `ArrayList`; histórico (sem busca por chave) → `List`.
+
+---
+
+## 11. Strings, datas, formatação
+
+```java
+s.isBlank();  s.isEmpty();  s.trim();  s.length();             // isBlank: vazio OU só espaços
+s.split(";");  s.substring(2);  s.substring(2, 5);  s.indexOf(';');  s.lastIndexOf('.');
+s.contains(";");  s.startsWith("a");  s.endsWith(".txt");
+s.toLowerCase();  s.toUpperCase();  s.equals("x");  s.equalsIgnoreCase("S");   // NUNCA compare String com ==
+String.valueOf(10);  Integer.parseInt("10");  Double.parseDouble("7.5");
+String.format("%.2f", 7.456);   // "7,46" em pt-BR  (use Locale.US para ponto)
+```
+
+**Data e hora do sistema** (datas do exercício são `String`; para carimbo de arquivo):
+```java
+String agora = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss").format(new Date());
+String carimbo = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());   // seguro para nome de arquivo (sem / e :)
+```
+`System.currentTimeMillis()` = milissegundos desde 1970 (mesma unidade de `lastModified()`).
+
+**Acumular texto:** `String texto = ""; texto += item + "\n";` (suficiente aqui); o método devolve a `String` e quem imprime é o `Sistema`.
+
+---
+
+## 12. Imports (copie o que usar)
+
+```java
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.PrintWriter;
+import java.io.Serializable;
+import java.io.RandomAccessFile;
+import java.io.FileNotFoundException;
+import java.io.EOFException;
+import java.io.IOException;
+import java.util.Scanner;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Arrays;
+import java.util.Date;
+import java.text.SimpleDateFormat;
+```
+Atalho no Eclipse: **Ctrl + Shift + O** organiza os imports (escolha `java.io` / `java.util` quando houver conflito).
+
+---
+
+## 13. Erros de compilação mais comuns
+
+| Mensagem do Eclipse | Causa | Correção |
+|---|---|---|
+| *Unhandled exception type X* | método lança X (checked) e ninguém trata | `try/catch` ou `throws X` |
+| *Exception X is never thrown in body of try* | `catch` de checked que o bloco não lança | remova o catch ou o `try` não tem como lançar |
+| *Unreachable catch block … already caught* | superclasse antes da subclasse, ou tipos repetidos | ordene do específico para o geral |
+| *Cannot instantiate the type Pizza* | `new` de classe abstrata | instancie uma filha |
+| *The type X must implement the inherited abstract method* | filha sem o método abstrato | implemente com `@Override` |
+| *Implicit super constructor … is undefined* | mãe sem construtor vazio e a filha sem `super(...)` | chame `super(args)` na 1ª linha |
+| *The value of the local variable may not have been initialized* | variável usada sem valor em algum caminho | inicialize (`String s = null;`) |
+| *Type mismatch: cannot convert from double to int* | atribuição que perde precisão | use o tipo certo ou cast `(int)` |
+| *The method X is undefined for the type Y* | método não existe nessa classe/variável | confira o tipo da variável |
+| *Resource leak: 'x' is never closed* (aviso) | stream/Scanner sem `close` | `close()` ou try-with-resources |
